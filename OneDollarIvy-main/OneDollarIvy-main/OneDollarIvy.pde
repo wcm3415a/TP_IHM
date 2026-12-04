@@ -61,7 +61,9 @@ void setup() {
     bus.start("127.255.255.255:2010");
   }
   catch (IvyException ie) {}
-    mae = FSM.INITIAL;
+  recognizer.Import();
+  // Démarrage direct en mode reconnaissance
+  mae = FSM.RECOGNITION;
 }
 
 void draw() {

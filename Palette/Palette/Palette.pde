@@ -5,7 +5,6 @@ ArrayList<Forme> formes;
 ArrayList<String> typesFormes;     
 ArrayList<String> couleursFormes;  
 
-// Les modes internes de la Palette
 final int MODE_INITIAL = 0;
 final int MODE_AFFICHER = 1;
 final int MODE_DEPLACER_SEL = 2;
@@ -16,7 +15,7 @@ final int MODE_CHANGER_COULEUR = 5;
 int mode_palette = MODE_INITIAL;
 int indice_forme = -1;         
 int indice_forme_glissee = -1; 
-String couleur_en_attente = ""; // Pour mémoriser la couleur à appliquer
+String couleur_en_attente = "";
 
 Ivy bus;
 
@@ -50,8 +49,7 @@ void setup() {
         else if (typeForme.equals("CIRCLE")) nouvelleForme = new Cercle(p);
         else if (typeForme.equals("TRIANGLE")) nouvelleForme = new Triangle(p);
         else if (typeForme.equals("DIAMOND")) nouvelleForme = new Losange(p);
-        else if (typeForme.equals("SQUARE")) nouvelleForme = new Carre(p);
-        else if (typeForme.equals("ETOILE")) nouvelleForme = new Etoile(p);
+        else if (typeForme.equals("SQUARE")) nouvelleForme = new Rectangle(p);
         
         if (nouvelleForme != null) {
           applyColorToForme(nouvelleForme, couleurForme);
@@ -63,7 +61,7 @@ void setup() {
       }
     });
     
-    // 2. MODES SPÉCIAUX (Moteur -> Palette)
+    // 2. MODES COMMANDÉS PAR LA FUSION
     bus.bindMsg("^Palette ModeDeplacement", new IvyMessageListener() {
       public void receive(IvyClient client, String[] args) { mode_palette = MODE_DEPLACER_SEL; }
     });
@@ -90,83 +88,49 @@ void setup() {
 }
 
 void applyColorToForme(Forme f, String c) {
-  if (c.equals("RED")) f.setColor(color(255, 0, 0));
-  else if (c.equals("GREEN")) f.setColor(color(0, 255, 0));
-  else if (c.equals("BLUE")) f.setColor(color(0, 0, 255));
-  else if (c.equals("YELLOW")) f.setColor(color(255, 255, 0));
-  else if (c.equals("ORANGE")) f.setColor(color(255, 165, 0));
-  else if (c.equals("PURPLE")) f.setColor(color(128, 0, 128));
-  else if (c.equals("DARK")) f.setColor(color(0, 0, 0));
-}
-
-void applyFillFromString(String c) {
-  if (c.equals("RED")) fill(255, 0, 0);
-  else if (c.equals("GREEN")) fill(0, 255, 0);
-  else if (c.equals("BLUE")) fill(0, 0, 255);
-  else if (c.equals("YELLOW")) fill(255, 255, 0);
-  else if (c.equals("ORANGE")) fill(255, 165, 0);
-  else if (c.equals("PURPLE")) fill(128, 0, 128);
-  else if (c.equals("DARK")) fill(0);
-  else fill(150);
+  if (c.equals("RED")) f.setColor(color(244, 67, 54));
+  else if (c.equals("GREEN")) f.setColor(color(76, 175, 80));
+  else if (c.equals("BLUE")) f.setColor(color(33, 150, 243));
+  else if (c.equals("YELLOW")) f.setColor(color(255, 235, 59));
+  else if (c.equals("ORANGE")) f.setColor(color(255, 152, 0));
+  else if (c.equals("PURPLE")) f.setColor(color(156, 39, 176));
+  else if (c.equals("DARK")) f.setColor(color(33, 33, 33));
+  else f.setColor(color(150, 150, 150));
 }
 
 void draw() {
   background(255);
-  if (mode_palette == MODE_INITIAL) {
-    fill(0); textSize(16);
-    text("Attente de la fusion multimodale...", 50, 50);
-    return;
-  }
   
-  // Dessin des formes
   for (int i = 0; i < formes.size(); i++) {
     (formes.get(i)).update();
   }
   
-  // Textes et indications visuelles en haut
-  fill(0);
-  textSize(20);
+  // Bandeau d'instruction en haut de la Palette
   if (mode_palette == MODE_DEPLACER_SEL) {
-    fill(255, 100, 100);
-    text("MODE DÉPLACEMENT : Cliquez sur la forme à déplacer", 20, 30);
-  } 
-  else if (mode_palette == MODE_DEPLACER_DEST) {
-    fill(0, 150, 0);
-    text("FORME SÉLECTIONNÉE : Cliquez à l'endroit où vous voulez la poser", 20, 30);
-    
-    // DESSINE L'APERÇU
-    if (indice_forme != -1 && indice_forme < typesFormes.size()) {
-      pushMatrix();
-      translate(100, 90); 
-      String t = typesFormes.get(indice_forme);
-      String c = couleursFormes.get(indice_forme);
-      applyFillFromString(c);
-      noStroke(); rectMode(CENTER);
-      if (t.equals("RECTANGLE")) rect(0, 0, 60, 35);
-      else if (t.equals("SQUARE")) rect(0, 0, 45, 45);
-      else if (t.equals("CIRCLE")) ellipse(0, 0, 45, 45);
-      else if (t.equals("TRIANGLE")) triangle(-20, 20, 0, -20, 20, 20);
-      else if (t.equals("DIAMOND")) quad(0, -25, 20, 0, 0, 25, -20, 0);
-      rectMode(CORNER);
-      popMatrix();
-    }
+    dessinerBandeau("MODE DÉPLACEMENT : Cliquez sur la forme à attraper", color(255, 152, 0));
+  } else if (mode_palette == MODE_DEPLACER_DEST) {
+    dessinerBandeau("DÉPLACEMENT : Cliquez au nouvel emplacement", color(76, 175, 80));
+  } else if (mode_palette == MODE_SUPPRIMER) {
+    dessinerBandeau("MODE SUPPRESSION : Cliquez sur la forme à supprimer", color(244, 67, 54));
+  } else if (mode_palette == MODE_CHANGER_COULEUR) {
+    dessinerBandeau("MODE PEINTURE : Cliquez sur la forme à colorier en " + couleur_en_attente, color(33, 150, 243));
   }
-  else if (mode_palette == MODE_SUPPRIMER) {
-    fill(255, 0, 0); // Rouge !
-    text("MODE SUPPRESSION : Cliquez sur une forme pour la détruire", 20, 30);
-  }
-  else if (mode_palette == MODE_CHANGER_COULEUR) {
-    fill(0, 150, 255); // Bleu
-    text("MODE PEINTURE : Cliquez sur une forme pour la colorier", 20, 30);
-  }
+}
+
+void dessinerBandeau(String texte, color c) {
+  fill(c);
+  rect(0, 0, width, 40);
+  fill(255);
+  textSize(16);
+  textAlign(CENTER, CENTER);
+  text(texte, width/2, 20);
+  textAlign(LEFT, BASELINE);
 }
 
 void mousePressed() { 
   Point p = new Point(mouseX, mouseY);
   
-  try { if (bus != null) bus.sendMsg("Palette MouseClicked x=" + mouseX + " y=" + mouseY); } catch (Exception e) {}
-  
-  // A. VOCAL : Sélection de la forme (Clic 1)
+  // A. Mode Déplacement (Clic 1 : Sélection)
   if (mode_palette == MODE_DEPLACER_SEL) {
     for (int i = formes.size() - 1; i >= 0; i--) { 
       if ((formes.get(i)).isClicked(p)) {
@@ -177,7 +141,7 @@ void mousePressed() {
       }
     }
   }
-  // B. VOCAL : Dépôt de la forme (Clic 2)
+  // B. Mode Déplacement (Clic 2 : Destination)
   else if (mode_palette == MODE_DEPLACER_DEST) {
     if (indice_forme != -1) {
       (formes.get(indice_forme)).setLocation(p);
@@ -185,9 +149,9 @@ void mousePressed() {
     }
     mode_palette = MODE_AFFICHER; 
     try { bus.sendMsg("Palette ActionTerminee"); } catch (Exception e) {}
+    return;
   }
-  
-  // C. VOCAL : Suppression
+  // C. Mode Suppression
   else if (mode_palette == MODE_SUPPRIMER) {
     for (int i = formes.size() - 1; i >= 0; i--) { 
       if ((formes.get(i)).isClicked(p)) {
@@ -200,13 +164,12 @@ void mousePressed() {
       }
     }
   }
-  
-  // D. VOCAL : Changer Couleur
+  // D. Mode Changement de couleur
   else if (mode_palette == MODE_CHANGER_COULEUR) {
     for (int i = formes.size() - 1; i >= 0; i--) { 
       if ((formes.get(i)).isClicked(p)) {
         applyColorToForme(formes.get(i), couleur_en_attente);
-        couleursFormes.set(i, couleur_en_attente); // Met à jour la mémoire
+        couleursFormes.set(i, couleur_en_attente);
         mode_palette = MODE_AFFICHER;
         try { bus.sendMsg("Palette ActionTerminee"); } catch (Exception e) {}
         return;
@@ -214,23 +177,24 @@ void mousePressed() {
     }
   }
   
-  // E. MANUEL : Glisser-déposer sans la voix
-  else {
-    indice_forme_glissee = -1;
-    for (int i = formes.size() - 1; i >= 0; i--) { 
-      if ((formes.get(i)).isClicked(p)) {
-        indice_forme_glissee = i; break;
-      }
+  // E. Sinon : envoi du clic au moteur de fusion pour les créations + support du drag & drop manuel
+  try { if (bus != null) bus.sendMsg("Palette MouseClicked x=" + mouseX + " y=" + mouseY); } catch (Exception e) {}
+  
+  indice_forme_glissee = -1;
+  for (int i = formes.size() - 1; i >= 0; i--) { 
+    if ((formes.get(i)).isClicked(p)) {
+      indice_forme_glissee = i; 
+      break;
     }
   }
 }
 
 void mouseDragged() {
-  if (mode_palette == MODE_AFFICHER && indice_forme_glissee != -1) {
+  if ((mode_palette == MODE_AFFICHER || mode_palette == MODE_INITIAL) && indice_forme_glissee != -1) {
     (formes.get(indice_forme_glissee)).setLocation(new Point(mouseX, mouseY));
   }
 }
 
 void mouseReleased() {
-  if (indice_forme_glissee != -1) indice_forme_glissee = -1;
+  indice_forme_glissee = -1;
 }
