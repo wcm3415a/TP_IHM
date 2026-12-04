@@ -33,18 +33,18 @@ Aucune installation manuelle préalable de Processing ni création manuelle d'ex
 .\projet.bat
 ```
 
-### Ce que fait automatiquement `projet.bat` au premier lancement :
-1. **Python 3.12 & `.venv`** : détecte Python 3.12 (ou l'installe via `winget`), crée l'environnement virtuel `.venv` et installe [requirement.txt](requirement.txt) (`mediapipe==0.10.21`, `opencv-contrib-python`, `ivy-python`).
-2. **Processing 4.3 portable** : détecte une installation locale de Processing 4 ou télécharge et extrait automatiquement `processing-4.3-windows-x64.zip` dans le dossier du projet.
-3. **Compilation automatique des exécutables** : génère les 3 exécutables autonomes Windows (`OneDollarIvy.exe`, `Palette.exe`, `fusion.exe`) s'ils ne sont pas encore présents.
-4. **Lancement coordonné des 5 agents** sur le bus Ivy (`127.255.255.255:2010`) :
-   - `sra5.exe` (avec `grammar.grxml` chargée et microphone activé `-p on`)
-   - `camera_gesture.py` (flux MediaPipe + streaming UDP port `5005`)
-   - `OneDollarIvy.exe` (reconnaissance de gestes `$1`)
-   - `Palette.exe` (canevas graphique sans bouton)
-   - `fusion.exe` (moteur de fusion et Dashboard)
+### Ce que lance `projet.bat` :
+1. **Application unifiée plein écran (`StudioMultimodal`)** :
+   - **Écran d'accueil animé** sur fond feuille à carreaux avec formes géométriques qui tombent (**Start**, **Tutoriel**, **Crédits : Louis, Imran et Férreol**, **Quitter**).
+   - **Tutoriel interactif animé à la première utilisation** (rejouable via `Aide > Revoir le Tutoriel animé`).
+   - **Espace de travail unifié** regroupant proprement la **Palette multimodale sans bouton**, la zone de **Geste 2D `$1` omnidirectionnel** (carré, cercle, triangle et losange reconnus dans tous les sens), le retour **Caméra MediaPipe**, et le **Tableau de bord de Fusion**.
+   - **Menu `Debug` / Mode Sans Micro (`D`)** : intègre directement le simulateur vocal (commandes rapides, constructeur modulaire, saisie libre), la simulation caméra et le journal bus Ivy en direct.
+2. **Gestion automatique et silencieuse** en arrière-plan de `sra5.exe` (microphone SAPI5 + `grammar.grxml`) et `camera_gesture.py` (MediaPipe Hands + UDP `5005`) sur le bus Ivy (`127.255.255.255:2010`), sans fenêtres parasites.
 
-> **Astuce :** Pour installer les dépendances et compiler les exécutables sans ouvrir les fenêtres graphiques, exécutez `.\projet.bat --setup-only`.
+> **Astuces :**
+> - Pour installer les dépendances et compiler sans ouvrir l'interface : `.\projet.bat --setup-only`.
+> - Pour forcer la recompilation de `StudioMultimodal.exe` : `.\projet.bat --rebuild`.
+> - Pour lancer l'ancien mode multi-fenêtres (5 fenêtres séparées) : `.\projet.bat --legacy`.
 
 ---
 
@@ -62,15 +62,28 @@ Aucune installation manuelle préalable de Processing ni création manuelle d'ex
 | **Supprimer un objet** | Dire *« Supprimer cette forme »* + cliquer sur la forme à détruire |
 | **Annuler l'action en cours** | Appuyer sur la touche **`R`** dans le Dashboard ou dire *« Annuler »* |
 
-### Tester sans microphone (Simulateur vocal)
-Si vous ne disposez pas de microphone ou d'un moteur SAPI5 français actif, vous pouvez lancer le panneau de simulation vocale **[simu/simu.pde](simu/simu.pde)** dans Processing : chaque bouton émet directement les messages `sra5 Parsed='...'` correspondants sur le bus Ivy.
+### Utiliser l'application sans microphone (Menu Debug intégré)
+Si vous ne disposez pas de microphone ou d'un moteur SAPI5 français actif :
+- Ouvrez directement le **Menu `Debug` → `Simulateur Vocal (Sans micro)`** (ou appuyez sur la touche **`D`**, ou cliquez sur le bouton **`Mode Sans Micro [D]`** en haut à droite).
+- Vous pouvez déclencher des commandes en 1 clic, combiner librement Action + Forme + Couleur + *Ici*, ou taper n'importe quelle phrase française au clavier : chaque commande publie un vrai message `sra5 Parsed='...'` sur le bus Ivy.
+- *(Le simulateur autonome [simu/simu.pde](simu/simu.pde) reste également disponible pour le mode `--legacy`.)*
 
 ---
 
 ## Structure du dépôt
 
 ```text
-├── projet.bat                  # Lanceur automatique tout-en-un (Python .venv + Processing + Build + Run)
+├── projet.bat                  # Lanceur automatique (lance directement StudioMultimodal en plein écran)
+├── StudioMultimodal/           # Application unifiée plein écran (Menu Start, Crédits, Tutoriel, Palette, $1, Fusion, Debug)
+│   ├── StudioMultimodal.pde    # Fenêtre principale maximisée/plein écran, barre de menus et raccourcis
+│   ├── BackgroundAnimation.pde # Fond feuille à carreaux + formes géométriques animées qui tombent
+│   ├── StartMenu.pde           # Écran d'accueil (Start, Tutoriel, Crédits : Louis, Imran & Férreol)
+│   ├── TutorialOverlay.pde     # Tutoriel interactif animé de première utilisation (6 étapes)
+│   ├── GestureEngine.pde       # Reconnaissance $1 omnidirectionnelle (carré/cercle/triangle/losange tous sens)
+│   ├── PaletteModule.pde       # Canevas graphique multimodal pur sans bouton
+│   ├── FusionModule.pde        # Moteur de fusion MAE, bus Ivy et flux caméra UDP 5005
+│   ├── DebugVoicePanel.pde     # Panneau Debug sans micro (commandes rapides, constructeur, clavier, log Ivy)
+│   └── ProcessManager.pde      # Lancement silencieux et arrêt propre de SRA5 et camera_gesture.py
 ├── requirement.txt             # Dépendances Python (mediapipe==0.10.21, ivy-python)
 ├── camera_gesture.py           # Agent Python de reconnaissance des doigts (MediaPipe Hands + UDP 5005)
 ├── RAPPORT.docx                # Rapport complet de conception au format Word éditable (avec schémas & captures)
@@ -80,21 +93,11 @@ Si vous ne disposez pas de microphone ou d'un moteur SAPI5 français actif, vous
 ├── .gitignore                  # Exclut .venv/, processing-*/, et **/windows-amd64/ du dépôt Git
 ├── docs/
 │   └── screenshots/            # Impressions d'écran illustrant les cas d'usage dans le rapport
-├── fusion/
-│   ├── fusion.pde              # Moteur de fusion (CommandeMultimodale, MAE) & Dashboard temps réel
-│   └── code/ivy-java-1.2.18.jar
-├── Palette/Palette/
-│   ├── Palette.pde             # Canevas de dessin sans bouton (création, déplacement filtré, etc.)
-│   ├── Forme.pde               # Classe abstraite géométrique et sous-classes (Cercle, Rectangle, Triangle, Losange)
-│   └── code/ivy-java-1.2.18.jar
-├── OneDollarIvy-main/OneDollarIvy-main/
-│   ├── OneDollarIvy.pde        # Agent de reconnaissance de gestes 2D ($1 Unistroke Recognizer)
-│   ├── data/templates/         # Modèles gestuels pré-appris (carre, cercle, triangle, losange)
-│   └── code/ivy-java-1.2.18.jar
+├── fusion/                     # Module autonome legacy (mode --legacy)
+├── Palette/Palette/            # Module autonome legacy (mode --legacy)
+├── OneDollarIvy-main/          # Module autonome legacy (reconnaissance $1 omnidirectionnelle corrigée)
 ├── sra5/sra5/
 │   ├── sra5.exe                # Agent Ivy de reconnaissance vocale SAPI5
 │   └── grammar.grxml           # Grammaire vocale française au format W3C SRGS
-└── simu/
-    ├── simu.pde                # Simulateur graphique de commandes vocales SRA5 (tests sans micro)
-    └── code/ivy-java-1.2.18.jar
+└── simu/                       # Simulateur vocal autonome legacy
 ```

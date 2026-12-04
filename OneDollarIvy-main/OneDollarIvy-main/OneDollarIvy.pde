@@ -12,6 +12,7 @@
 
 import fr.dgac.ivy.*;
 import javax.swing.JOptionPane;
+import java.util.Locale;
 
 // Attributes
 Ivy bus;
@@ -90,15 +91,17 @@ void draw() {
         recorder.hasPoints = false;
       }
 
-      if( result != null) {
-        s_result = "Template: "+ result.Name + "\nScore: " + String.format("%.2f",result.Score);
-        
-        try {
-          bus.sendMsg("OneDollarIvy Template=" + result.Name + " Confidence=" + String.format("%.2f",result.Score));
+      if (result != null) {
+        String scoreStr = String.format(Locale.US, "%.2f", result.Score);
+        s_result = "Template: " + result.Name + "\nScore: " + scoreStr;
+        if (!result.Name.equals("NONE")) {
+          try {
+            bus.sendMsg("OneDollarIvy Template=" + result.Name + " Confidence=" + scoreStr);
+          }
+          catch (IvyException ie) {}
         }
-        catch (IvyException ie) {}
-        result=null;
-       }
+        result = null;
+      }
       break;
       
     case LEARNING: // have to register points first

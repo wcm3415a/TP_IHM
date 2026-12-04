@@ -10,3 +10,6 @@ processing-*.zip
 # Executables Processing generes (recompiles automatiquement par projet.bat)
 **/windows-amd64/
 windows-amd64/
+
+# Preferences locales utilisateur (etat du tutoriel 1re utilisation)
+studio_prefs.properties

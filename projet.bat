@@ -1,14 +1,15 @@
 @echo off
 setlocal EnableDelayedExpansion
 chcp 65001 >nul
-TITLE Lanceur Global - Moteur de Fusion Multimodale
+TITLE Studio Multimodal - Lanceur (Put-That-There / Ivy)
 
-:: Se placer directement dans le dossier du script pour utiliser des chemins relatifs propres
+:: Se placer directement dans le dossier du script
 cd /d "%~dp0"
 set "ROOT_DIR=%CD%"
 
 echo ========================================================
-echo    DEMARRAGE DE L'ARCHITECTURE MULTIMODALE - IVY
+echo    STUDIO MULTIMODAL - PUT-THAT-THERE (BUS IVY)
+echo    Createurs : Louis, Imran et Ferreol
 echo ========================================================
 echo.
 
@@ -26,25 +27,21 @@ if not defined PYTHON_CMD (
 )
 
 if not defined PYTHON_CMD (
-    echo [ERREUR] Impossible de trouver ou d'installer Python 3.12.
-    echo Installez Python 3.12 manuellement puis relancez projet.bat :
-    echo   winget install Python.Python.3.12
-    pause
-    exit /b 1
+    echo [AVERTISSEMENT] Python 3.12 introuvable. La camera MediaPipe sera desactivee.
+    goto CHECK_EXES
 )
 
 echo [INFO] Utilisation de : !PYTHON_CMD!
 !PYTHON_CMD! -m venv ".venv"
 if errorlevel 1 (
-    echo [ERREUR] Echec de la creation du .venv.
-    pause
-    exit /b 1
+    echo [AVERTISSEMENT] Echec de la creation du .venv. Poursuite sans camera.
+    goto CHECK_EXES
 )
 
 :CHECK_PYTHON_DEPS
 ".venv\Scripts\python.exe" -c "import mediapipe, ivy, cv2" >nul 2>&1
 if not errorlevel 1 (
-    echo [OK] Environnement Python et dependances prets.
+    echo [OK] Environnement Python et dependances camera prets.
     goto CHECK_EXES
 )
 
@@ -52,39 +49,31 @@ echo [INFO] Installation des dependances Python (MediaPipe, OpenCV, Ivy)...
 ".venv\Scripts\python.exe" -m pip install --upgrade pip >nul 2>&1
 if exist "requirement.txt" (
     ".venv\Scripts\python.exe" -m pip install -r "requirement.txt"
-) else if exist "requirements.txt" (
-    ".venv\Scripts\python.exe" -m pip install -r "requirements.txt"
 ) else (
     ".venv\Scripts\python.exe" -m pip install mediapipe==0.10.21 ivy-python
 )
 
-".venv\Scripts\python.exe" -c "import mediapipe, ivy, cv2" >nul 2>&1
-if errorlevel 1 (
-    echo [ERREUR] L'installation des dependances Python a echoue.
-    pause
-    exit /b 1
-)
-echo [OK] Dependances Python installees avec succes.
-echo.
-
 :: ========================================================
-:: 2. VERIFICATION / GENERATION DES EXECUTABLES PROCESSING
+:: 2. VERIFICATION / GENERATION DE L'APPLICATION UNIFIEE
 :: ========================================================
 :CHECK_EXES
-set "NEED_BUILD=0"
-if not exist "OneDollarIvy-main\OneDollarIvy-main\windows-amd64\*.exe" set "NEED_BUILD=1"
-if not exist "Palette\Palette\windows-amd64\Palette.exe" set "NEED_BUILD=1"
-if not exist "fusion\windows-amd64\fusion.exe" set "NEED_BUILD=1"
+if /i "%~1"=="--legacy" goto LAUNCH_LEGACY
 
-if "!NEED_BUILD!"=="0" (
-    echo [OK] Tous les executables Processing sont deja presents.
-    goto LAUNCH_ALL
+set "NEED_BUILD=0"
+if /i "%~1"=="--rebuild" set "NEED_BUILD=1"
+if not exist "StudioMultimodal\windows-amd64\StudioMultimodal.exe" (
+    if not exist "StudioMultimodal\windows-amd64\lib\StudioMultimodal.jar" set "NEED_BUILD=1"
 )
 
-echo [INFO] Executables manquants detectes. Recherche de Processing 4...
+if "!NEED_BUILD!"=="0" (
+    echo [OK] Application unifiee StudioMultimodal prete.
+    goto LAUNCH_STUDIO
+)
+
+echo [INFO] Compilation de StudioMultimodal... Recherche de Processing 4...
 call :FIND_PROCESSING
 
-if not defined PROCESSING_JAVA (
+if not defined PROCESSING_DIR (
     echo [INFO] Processing 4 introuvable. Telechargement automatique de Processing 4.3 portable...
     set "PROC_URL=https://github.com/processing/processing4/releases/download/processing-1293-4.3/processing-4.3-windows-x64.zip"
     set "PROC_ZIP=%ROOT_DIR%\processing-4.3-windows-x64.zip"
@@ -98,7 +87,6 @@ if not defined PROCESSING_JAVA (
 
     if not exist "!PROC_ZIP!" (
         echo [ERREUR] Echec du telechargement de Processing 4.3.
-        echo Verifiez votre connexion Internet ou placez le dossier Processing dans %ROOT_DIR%.
         pause
         exit /b 1
     )
@@ -111,110 +99,59 @@ if not defined PROCESSING_JAVA (
         powershell -NoProfile -Command "Expand-Archive -Path '!PROC_ZIP!' -DestinationPath '%ROOT_DIR%' -Force"
     )
     del /f /q "!PROC_ZIP!" >nul 2>&1
-
     call :FIND_PROCESSING
 )
 
-if not defined PROCESSING_JAVA (
-    echo [ERREUR] Impossible de trouver processing-java.exe apres installation.
+if not defined PROCESSING_DIR (
+    echo [ERREUR] Impossible de trouver Processing 4 apres installation.
     pause
     exit /b 1
 )
 
-echo [OK] Processing trouve : !PROCESSING_JAVA!
-echo.
-
-:: Build OneDollarIvy (copie temporaire car le dossier s'appelle OneDollarIvy-main mais le sketch principal est OneDollarIvy.pde)
-if not exist "OneDollarIvy-main\OneDollarIvy-main\windows-amd64\*.exe" (
-    echo [BUILD 1/3] Generation de l'executable OneDollarIvy...
-    set "TMP_ONEDOLLAR=%TEMP%\OneDollarIvy_build\OneDollarIvy"
-    if exist "%TEMP%\OneDollarIvy_build" rmdir /s /q "%TEMP%\OneDollarIvy_build"
-    mkdir "!TMP_ONEDOLLAR!"
-    xcopy /E /I /Y /Q "%ROOT_DIR%\OneDollarIvy-main\OneDollarIvy-main\*" "!TMP_ONEDOLLAR!\" >nul
-    if exist "!TMP_ONEDOLLAR!\windows-amd64" rmdir /s /q "!TMP_ONEDOLLAR!\windows-amd64"
-    "!PROCESSING_JAVA!" --sketch="!TMP_ONEDOLLAR!" --output="%ROOT_DIR%\OneDollarIvy-main\OneDollarIvy-main\windows-amd64" --force --export
-    set "BUILD_ERR=!errorlevel!"
-    if exist "%TEMP%\OneDollarIvy_build" rmdir /s /q "%TEMP%\OneDollarIvy_build"
-    if not "!BUILD_ERR!"=="0" (
-        echo [ERREUR] Echec de la compilation de OneDollarIvy.
+echo [INFO] Compilation de StudioMultimodal avec Processing...
+"!PROCESSING_DIR!\java\bin\java.exe" -cp "!PROCESSING_DIR!\lib\*;!PROCESSING_DIR!\core\library\*;!PROCESSING_DIR!\modes\java\mode\*" processing.mode.java.Commander --sketch="%ROOT_DIR%\StudioMultimodal" --output="%ROOT_DIR%\StudioMultimodal\windows-amd64" --force --export
+if not exist "%ROOT_DIR%\StudioMultimodal\windows-amd64\StudioMultimodal.exe" (
+    if not exist "%ROOT_DIR%\StudioMultimodal\windows-amd64\lib\StudioMultimodal.jar" (
+        echo [ERREUR] Echec de la compilation de StudioMultimodal.
         pause
         exit /b 1
     )
 )
 
-:: Build Palette
-if not exist "Palette\Palette\windows-amd64\Palette.exe" (
-    echo [BUILD 2/3] Generation de l'executable Palette...
-    "!PROCESSING_JAVA!" --sketch="%ROOT_DIR%\Palette\Palette" --output="%ROOT_DIR%\Palette\Palette\windows-amd64" --force --export
-    if errorlevel 1 (
-        echo [ERREUR] Echec de la compilation de Palette.
-        pause
-        exit /b 1
-    )
-)
+echo [OK] StudioMultimodal genere avec succes.
 
-:: Build Fusion
-if not exist "fusion\windows-amd64\fusion.exe" (
-    echo [BUILD 3/3] Generation de l'executable Fusion...
-    "!PROCESSING_JAVA!" --sketch="%ROOT_DIR%\fusion" --output="%ROOT_DIR%\fusion\windows-amd64" --force --export
-    if errorlevel 1 (
-        echo [ERREUR] Echec de la compilation de Fusion.
-        pause
-        exit /b 1
-    )
-)
-
-echo [OK] Tous les executables Processing ont ete generes.
-echo.
-
-:: ========================================================
-:: 3. LANCEMENT DE TOUS LES MODULES
-:: ========================================================
-:LAUNCH_ALL
+:LAUNCH_STUDIO
 if /i "%~1"=="--setup-only" (
     echo [OK] Mode --setup-only : installation et generation terminees.
     exit /b 0
 )
 
-echo ========================================================
-echo    LANCEMENT DES 5 MODULES...
-echo ========================================================
+echo [LANCEMENT] Ouverture de StudioMultimodal en plein ecran...
+if exist "%ROOT_DIR%\StudioMultimodal\windows-amd64\StudioMultimodal.exe" (
+    start "" /D "%ROOT_DIR%\StudioMultimodal\windows-amd64" "%ROOT_DIR%\StudioMultimodal\windows-amd64\StudioMultimodal.exe"
+) else (
+    set "JAVAW_EXE=%ROOT_DIR%\StudioMultimodal\windows-amd64\java\bin\javaw.exe"
+    if not exist "!JAVAW_EXE!" set "JAVAW_EXE=%ROOT_DIR%\processing-4.3\java\bin\javaw.exe"
+    start "" /D "%ROOT_DIR%\StudioMultimodal\windows-amd64" "!JAVAW_EXE!" -Djna.nosys=true -Djava.library.path=lib -cp "lib\*" StudioMultimodal
+)
+exit /b 0
 
-:: 1. Reconnaissance vocale SRA5
-echo [1/5] Demarrage de SRA5...
+:: ========================================================
+:: MODE LEGACY (5 FENETRES SEPAREES) SI APPELE AVEC --legacy
+:: ========================================================
+:LAUNCH_LEGACY
+echo [INFO] Lancement en mode multi-fenetres (legacy)...
 start "SRA5" /D "%ROOT_DIR%\sra5\sra5" "sra5.exe" -b 127.255.255.255:2010 -g grammar.grxml -p on
 timeout /t 1 /nobreak >nul
-
-:: 2. Script Camera MediaPipe
-echo [2/5] Demarrage de la camera MediaPipe...
 start "CameraGesture" /D "%ROOT_DIR%" "%ROOT_DIR%\.venv\Scripts\python.exe" "%ROOT_DIR%\camera_gesture.py"
 timeout /t 1 /nobreak >nul
-
-:: 3. OneDollarIvy
-echo [3/5] Demarrage de OneDollarIvy...
-set "ONEDOLLAR_EXE="
-for %%F in ("%ROOT_DIR%\OneDollarIvy-main\OneDollarIvy-main\windows-amd64\*.exe") do set "ONEDOLLAR_EXE=%%~nxF"
-if defined ONEDOLLAR_EXE (
-    start "OneDollarIvy" /D "%ROOT_DIR%\OneDollarIvy-main\OneDollarIvy-main\windows-amd64" "!ONEDOLLAR_EXE!"
-) else (
-    echo [ERREUR] Executable OneDollarIvy introuvable.
+for %%F in ("%ROOT_DIR%\OneDollarIvy-main\OneDollarIvy-main\windows-amd64\*.exe") do (
+    start "OneDollarIvy" /D "%ROOT_DIR%\OneDollarIvy-main\OneDollarIvy-main\windows-amd64" "%%~nxF"
 )
 timeout /t 1 /nobreak >nul
-
-:: 4. Palette
-echo [4/5] Demarrage de la Palette...
 start "Palette" /D "%ROOT_DIR%\Palette\Palette\windows-amd64" "Palette.exe"
 timeout /t 1 /nobreak >nul
-
-:: 5. Fusion
-echo [5/5] Demarrage du Dashboard Fusion...
 start "Fusion" /D "%ROOT_DIR%\fusion\windows-amd64" "fusion.exe"
-
-echo.
-echo ========================================================
-echo    TOUS LES EXECUTABLES SONT LANCES
-echo ========================================================
-pause
 exit /b 0
 
 :: ========================================================
@@ -245,23 +182,16 @@ for /f "tokens=2 delims= " %%V in ('python --version 2^>^&1') do (
 exit /b 0
 
 :FIND_PROCESSING
-set "PROCESSING_JAVA="
-:: 1. Dossier local du projet (ex: processing-4.3 ou Processing)
+set "PROCESSING_DIR="
 for /d %%D in ("%ROOT_DIR%\processing*") do (
-    if exist "%%~fD\processing-java.exe" (
-        set "PROCESSING_JAVA=%%~fD\processing-java.exe"
+    if exist "%%~fD\java\bin\java.exe" (
+        set "PROCESSING_DIR=%%~fD"
         exit /b 0
     )
 )
-:: 2. Dans le PATH
-for /f "delims=" %%P in ('where processing-java.exe 2^>nul') do (
-    set "PROCESSING_JAVA=%%P"
-    exit /b 0
-)
-:: 3. Emplacements courants Windows
 for /d %%D in ("C:\Program Files\processing*" "%LOCALAPPDATA%\Programs\processing*" "%USERPROFILE%\Downloads\processing*" "%USERPROFILE%\Documents\processing*") do (
-    if exist "%%~fD\processing-java.exe" (
-        set "PROCESSING_JAVA=%%~fD\processing-java.exe"
+    if exist "%%~fD\java\bin\java.exe" (
+        set "PROCESSING_DIR=%%~fD"
         exit /b 0
     )
 )
