@@ -182,7 +182,7 @@ echo ========================================================
 
 :: 1. Reconnaissance vocale SRA5
 echo [1/5] Demarrage de SRA5...
-start "SRA5" /D "%ROOT_DIR%\sra5\sra5" "sra5.exe"
+start "SRA5" /D "%ROOT_DIR%\sra5\sra5" "sra5.exe" -b 127.255.255.255:2010 -g grammar.grxml -p on
 timeout /t 1 /nobreak >nul
 
 :: 2. Script Camera MediaPipe

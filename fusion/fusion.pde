@@ -6,79 +6,159 @@ import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 
 // =========================================================
-// 1. STRUCTURE DE DONNÉES ET MACHINE À ÉTATS
+// 1. STRUCTURE DE DONNÉES ET CONTRÔLEUR DE DIALOGUE (MAE)
 // =========================================================
 class CommandeMultimodale {
-  String action = "none";     
-  String forme = "none";      
-  String couleur = "none";    
-  boolean positionRequise = false;
-  int x = -1, y = -1;         
-  
-  long tempsClic = 0; 
-  final int DUREE_VALIDITE_CLIC = 5000; // 5 secondes
-  
+  String action = "none";
+  String forme = "none";
+  String couleur = "none";
+
+  boolean positionRequise = false;      // Désignation spatiale ("ici", "là", "à cet endroit")
+  boolean couleurRequise = false;       // Désignation chromatique ("de cette couleur")
+  boolean positionAvantCouleur = true;  // Ordre flexible entre "ici" et "de cette couleur"
+
+  int x = -1, y = -1;
+  long tempsClic = 0;
+  String derniereCouleurCliquee = "NONE";
+  long tempsClicCouleur = 0;
+  final int DUREE_VALIDITE_CLIC = 5000; // Fenêtre temporelle de fusion : 5 secondes
+
+  // Suivi des modalités mobilisées (Contrainte n°1 : interdiction du monomodal)
+  boolean modVoix = false;
+  boolean modGeste = false;
+  boolean modPointage = false;
+  boolean modePaletteActif = false;
+
+  // États de l'automate (Machine à États Finis)
   int etatCourant = 0;
   final int ETAT_INIT = 0;
-  final int ETAT_ATTENTE_INFO = 1;               
-  final int ETAT_ATTENTE_CLIC = 2;               
-  final int ETAT_ATTENTE_SELECTION_MOVE = 3;     
-  final int ETAT_ATTENTE_DESTINATION_MOVE = 4;   
-  final int ETAT_ATTENTE_DELETE = 5;             
-  final int ETAT_ATTENTE_COLOR = 6;              
-  
+  final int ETAT_ATTENTE_INFO = 1;
+  final int ETAT_ATTENTE_CLIC = 2;
+  final int ETAT_ATTENTE_SELECTION_MOVE = 3;
+  final int ETAT_ATTENTE_DESTINATION_MOVE = 4;
+  final int ETAT_ATTENTE_DELETE = 5;
+  final int ETAT_ATTENTE_COLOR = 6;
+  final int ETAT_ATTENTE_COULEUR_DESIGNEE = 7;
+
+  int nbModalites() {
+    return (modVoix ? 1 : 0) + (modGeste ? 1 : 0) + (modPointage ? 1 : 0);
+  }
+
   void reinitialiser() {
     action = "none";
     forme = "none";
     couleur = "none";
     positionRequise = false;
-    x = -1; y = -1;
+    couleurRequise = false;
+    positionAvantCouleur = true;
+    x = -1;
+    y = -1;
     tempsClic = 0;
+    derniereCouleurCliquee = "NONE";
+    tempsClicCouleur = 0;
+    modVoix = false;
+    modGeste = false;
+    modPointage = false;
+    modePaletteActif = false;
     etatCourant = ETAT_INIT;
   }
-  
+
   void verifierTimeoutClic() {
     if (x != -1 && millis() - tempsClic > DUREE_VALIDITE_CLIC) {
-      x = -1; 
+      x = -1;
       y = -1;
-      println("--- TIMEOUT : Clic expiré (> 5s) ---");
+      if (!couleurRequise) modPointage = false;
+      println("--- TIMEOUT : Clic position expiré (> 5s) ---");
+    }
+    if (!derniereCouleurCliquee.equals("NONE") && millis() - tempsClicCouleur > DUREE_VALIDITE_CLIC) {
+      derniereCouleurCliquee = "NONE";
     }
   }
-  
+
+  void libererModePaletteSiBesoin() {
+    if (modePaletteActif && !action.equals("MOVE") && !action.equals("DELETE") && !action.equals("CHANGE_COLOR")) {
+      try { bus.sendMsg("Palette AnnulerAction"); } catch (Exception e) {}
+      modePaletteActif = false;
+    }
+  }
+
   void mettreAJourEtat() {
+    libererModePaletteSiBesoin();
+
     // 1. CAS CRÉATION
     if (action.equals("CREATE")) {
       if (forme.equals("none")) {
         etatCourant = ETAT_ATTENTE_INFO;
-      } else {
-        if (positionRequise) {
-          if (x != -1 && y != -1) {
-            envoyerCreation(x, y);
-          } else {
+        return;
+      }
+
+      // A. Résolution éventuelle de "de cette couleur" si un objet coloré vient d'être cliqué
+      if (couleurRequise && !derniereCouleurCliquee.equals("NONE") && (!positionRequise || !positionAvantCouleur)) {
+        couleur = derniereCouleurCliquee;
+        derniereCouleurCliquee = "NONE";
+        couleurRequise = false;
+        modPointage = true;
+      }
+
+      // B. Attente des désignations ("ici" et/ou "de cette couleur") selon l'ordre choisi
+      if (positionRequise && couleurRequise) {
+        if (positionAvantCouleur) {
+          if (x == -1 || y == -1) {
             etatCourant = ETAT_ATTENTE_CLIC;
+            return;
+          } else {
+            etatCourant = ETAT_ATTENTE_COULEUR_DESIGNEE;
+            return;
           }
         } else {
-          int posX = (x != -1) ? x : int(random(100, 700));
-          int posY = (y != -1) ? y : int(random(100, 500));
-          envoyerCreation(posX, posY);
+          etatCourant = ETAT_ATTENTE_COULEUR_DESIGNEE;
+          return;
         }
       }
+
+      if (couleurRequise) {
+        etatCourant = ETAT_ATTENTE_COULEUR_DESIGNEE;
+        return;
+      }
+
+      if (positionRequise) {
+        if (x != -1 && y != -1) {
+          envoyerCreation(x, y);
+        } else {
+          etatCourant = ETAT_ATTENTE_CLIC;
+        }
+        return;
+      }
+
+      // C. Contrainte n°1 du cahier des charges : AUCUNE interaction monomodale !
+      if (nbModalites() < 2) {
+        etatCourant = ETAT_ATTENTE_CLIC;
+        return;
+      }
+
+      int posX = (x != -1) ? x : int(random(100, 700));
+      int posY = (y != -1) ? y : int(random(100, 500));
+      envoyerCreation(posX, posY);
     }
-    // 2. CAS FORME SEULE (Geste souris ou Caméra reçu en premier)
+    // 2. CAS FORME SEULE (Geste souris $1 ou Caméra reçu en premier)
     else if (action.equals("none") && !forme.equals("none")) {
       etatCourant = ETAT_ATTENTE_INFO;
     }
-    // 3. CAS DÉPLACEMENT
+    // 3. CAS DÉPLACEMENT (Voix ou Geste, avec désambiguïsation forme/couleur)
     else if (action.equals("MOVE")) {
-      if (etatCourant != ETAT_ATTENTE_SELECTION_MOVE && etatCourant != ETAT_ATTENTE_DESTINATION_MOVE) {
+      if (etatCourant != ETAT_ATTENTE_DESTINATION_MOVE) {
         etatCourant = ETAT_ATTENTE_SELECTION_MOVE;
-        try { bus.sendMsg("Palette ModeDeplacement"); } catch (IvyException e) {}
+        modePaletteActif = true;
+        try {
+          bus.sendMsg("Palette ModeDeplacement type=" + forme + " couleur=" + couleur);
+        } catch (IvyException e) {}
       }
     }
     // 4. CAS SUPPRESSION
     else if (action.equals("DELETE")) {
       if (etatCourant != ETAT_ATTENTE_DELETE) {
         etatCourant = ETAT_ATTENTE_DELETE;
+        modePaletteActif = true;
         try { bus.sendMsg("Palette ModeSuppression"); } catch (IvyException e) {}
       }
     }
@@ -87,6 +167,7 @@ class CommandeMultimodale {
       if (!couleur.equals("none")) {
         if (etatCourant != ETAT_ATTENTE_COLOR) {
           etatCourant = ETAT_ATTENTE_COLOR;
+          modePaletteActif = true;
           try { bus.sendMsg("Palette ModeCouleur couleur=" + couleur); } catch (IvyException e) {}
         }
       } else {
@@ -95,18 +176,50 @@ class CommandeMultimodale {
     }
   }
 
+  void traiterClicPalette(int clicX, int clicY, String couleurObjet, String typeObjet) {
+    // 1. Si on attend spécifiquement une désignation "de cette couleur"
+    if (etatCourant == ETAT_ATTENTE_COULEUR_DESIGNEE ||
+        (couleurRequise && (!positionRequise || !positionAvantCouleur || (x != -1 && y != -1)))) {
+      if (!couleurObjet.equals("NONE")) {
+        couleur = couleurObjet;
+        couleurRequise = false;
+        derniereCouleurCliquee = "NONE";
+        modPointage = true;
+        println("--- COULEUR DÉSIGNÉE CAPTURÉE : " + couleur + " ---");
+        mettreAJourEtat();
+      } else {
+        println("--- INFO : Cliquez sur une forme existante pour copier sa couleur ---");
+      }
+      return;
+    }
+
+    // 2. Mémorisation du clic spatial (valable 5s) + couleur éventuelle sous le curseur
+    if (etatCourant == ETAT_INIT || etatCourant == ETAT_ATTENTE_INFO || etatCourant == ETAT_ATTENTE_CLIC) {
+      x = clicX;
+      y = clicY;
+      tempsClic = millis();
+      modPointage = true;
+      if (!couleurObjet.equals("NONE")) {
+        derniereCouleurCliquee = couleurObjet;
+        tempsClicCouleur = millis();
+      }
+      println("\n--- CLIC REÇU : X=" + x + " Y=" + y + " (Objet=" + typeObjet + ", Couleur=" + couleurObjet + ", Valide 5s) ---");
+      mettreAJourEtat();
+    }
+  }
+
   void envoyerCreation(int posX, int posY) {
     try {
       String c = couleur.equals("none") ? "GRAY" : couleur;
       String ordre = "Palette CreerObjet type=" + forme + " x=" + posX + " y=" + posY + " couleur=" + c;
       bus.sendMsg(ordre);
-      println(">>> ORDRE ENVOYÉ : " + ordre);
+      println(">>> ORDRE MULTIMODAL ENVOYÉ (" + nbModalites() + " modalités) : " + ordre);
     } catch (IvyException e) {
       println("Erreur Ivy : " + e.getMessage());
     }
     reinitialiser();
   }
-  
+
   // =========================================================
   // INTERFACE DU DASHBOARD (AVEC RETOUR CAMÉRA EN DIRECT)
   // =========================================================
@@ -122,36 +235,36 @@ class CommandeMultimodale {
     dessinerIconeMicro(42, 95, blueAccent);
     fill(blueAccent); textSize(16); textAlign(LEFT);
     text("1. COMMANDES VOCALES", 60, 101);
-    
+
     fill(textLight); textSize(13);
-    text("• Créer : \"Créer [forme] [couleur] (ici)\"", 35, 135);
-    text("• Déplacer : \"Déplacer\" + clic forme", 35, 162);
-    text("• Supprimer : \"Supprimer\" + clic forme", 35, 189);
-    text("• Couleur : \"Modifier en [couleur]\"", 35, 216);
+    text("• Créer : \"Créer [forme] [couleur] (ici)\"", 35, 132);
+    text("• Copier couleur : \"... de cette couleur\"", 35, 156);
+    text("• Déplacer : \"Déplacer ce [forme] [couleur] ici\"", 35, 180);
+    text("• Supprimer / Peindre : \"Supprimer\", \"Modifier...\"", 35, 204);
     fill(textMuted); textSize(12);
-    text("Couleurs : Rouge, Vert, Bleu, Jaune, Noir...", 35, 250);
-    text("Astuce : Faites un geste puis dites \"Créer ici\" !", 35, 278);
-    
+    text("Couleurs : Rouge, Vert, Bleu, Jaune, Orange, Noir...", 35, 242);
+    text("Astuce : Geste ($1/Caméra) + \"Créer ici\" + Clic !", 35, 268);
+
     // --- 2. HAUT-MILIEU : GESTES SOURIS ($1) ---
     fill(cardBg); rect(385, 70, 345, 240, 14);
     dessinerIconeCrayon(407, 95, blueAccent);
     fill(blueAccent); textSize(16);
     text("2. GESTES SOURIS ($1)", 425, 101);
-    
+
     fill(textLight); textSize(13);
     text("Tracez une forme dans OneDollar :", 400, 135);
-    
+
     noFill(); stroke(textLight); strokeWeight(2);
-    rect(405, 160, 36, 36);             
-    ellipse(498, 178, 38, 38);          
-    triangle(578, 160, 558, 196, 598, 196); 
-    quad(665, 158, 645, 178, 665, 198, 685, 178); 
+    rect(405, 160, 36, 36);
+    ellipse(498, 178, 38, 38);
+    triangle(578, 160, 558, 196, 598, 196);
+    quad(665, 158, 645, 178, 665, 198, 685, 178);
     noStroke();
-    
+
     fill(textMuted); textSize(12); textAlign(CENTER);
-    text("Carré", 423, 218); 
-    text("Cercle", 498, 218); 
-    text("Triangle", 578, 218); 
+    text("Carré", 423, 218);
+    text("Cercle", 498, 218);
+    text("Triangle", 578, 218);
     text("Losange", 665, 218);
     textAlign(LEFT);
     fill(textLight); textSize(13);
@@ -163,8 +276,7 @@ class CommandeMultimodale {
     dessinerIconeCamera(772, 95, blueAccent);
     fill(blueAccent); textSize(16);
     text("3. CAMÉRA (GESTES MAINS)", 795, 101);
-    
-    // Affichage du flux vidéo reçu en UDP
+
     if (camFrame != null && millis() - lastCamTime < 3000) {
       image(camFrame, 765, 112, 320, 172);
     } else {
@@ -185,12 +297,20 @@ class CommandeMultimodale {
     dessinerIconeMemoire(42, 355, greenAccent);
     fill(greenAccent); textSize(17);
     text("MÉMOIRE DE FUSION (SLOTS)", 62, 362);
-    
+
+    // Badges de modalités actives
+    dessinerBadgeModalite("Voix", modVoix, 330, 344);
+    dessinerBadgeModalite("Geste", modGeste, 392, 344);
+    dessinerBadgeModalite("Clic", modPointage, 462, 344);
+
     textSize(14);
     dessinerSlot("Action", traduireAction(action), !action.equals("none"), 40, 405);
     dessinerSlot("Forme", traduireForme(forme), !forme.equals("none"), 40, 445);
-    dessinerSlot("Couleur", couleur, !couleur.equals("none"), 40, 485);
-    
+
+    String texteCouleur = couleurRequise ? "Attente clic forme..." : couleur;
+    boolean coulActive = couleurRequise || !couleur.equals("none");
+    dessinerSlot("Couleur", texteCouleur, coulActive, 40, 485);
+
     String textePos = "Non définie";
     boolean posActive = false;
     if (x != -1) {
@@ -208,23 +328,45 @@ class CommandeMultimodale {
     dessinerFeedbackActif(830, 365);
   }
 
+  void dessinerBadgeModalite(String label, boolean actif, int px, int py) {
+    fill(actif ? color(76, 175, 80) : color(60, 68, 82));
+    rect(px, py, 56, 22, 11);
+    fill(actif ? 255 : 130);
+    textSize(11);
+    textAlign(CENTER, CENTER);
+    text(label, px + 28, py + 11);
+    textAlign(LEFT, BASELINE);
+  }
+
   void dessinerFeedbackActif(int centerX, int topY) {
     if (etatCourant == ETAT_ATTENTE_INFO && !forme.equals("none") && action.equals("none")) {
       afficherTexteFeedback("FORME EN ATTENTE", "Dites \"Créer\" (ou \"Créer en rouge ici\")", "pour placer votre " + traduireForme(forme), color(66, 165, 245), centerX);
       dessinerFormeVibrante(centerX, 495);
     }
     else if (etatCourant == ETAT_ATTENTE_INFO && forme.equals("none") && action.equals("CREATE")) {
-      afficherTexteFeedback("QUELLE FORME ?", "Montrez 1 à 4 doigts à la caméra, tracez sur $1", "ou dites son nom (carré, cercle...)", color(66, 165, 245), centerX);
+      afficherTexteFeedback("QUELLE FORME ?", "Montrez 1 à 4 doigts à la caméra, tracez sur $1", "ou dites son nom + pointez sur la Palette", color(66, 165, 245), centerX);
     }
     else if (etatCourant == ETAT_ATTENTE_INFO && action.equals("CHANGE_COLOR")) {
       afficherTexteFeedback("QUELLE COULEUR ?", "Dites une couleur (ex: \"Bleu\", \"Rouge\")", "pour passer en mode peinture", color(66, 165, 245), centerX);
+    }
+    else if (etatCourant == ETAT_ATTENTE_COULEUR_DESIGNEE) {
+      afficherTexteFeedback("DE CETTE COULEUR", "Cliquez sur une forme existante dans la Palette", "pour copier sa couleur sur votre " + traduireForme(forme), color(186, 104, 200), centerX);
+      dessinerFormeVibrante(centerX, 495);
+    }
+    else if (etatCourant == ETAT_ATTENTE_CLIC && !forme.equals("none") && !positionRequise && nbModalites() < 2) {
+      afficherTexteFeedback("CONTRAINTE MULTIMODALE", "Commande vocale seule : cliquez sur la Palette", "ou faites un geste ($1 / caméra) pour valider", color(255, 193, 7), centerX);
+      dessinerFormeVibrante(centerX, 495);
     }
     else if (etatCourant == ETAT_ATTENTE_CLIC && !forme.equals("none")) {
       afficherTexteFeedback("CLIQUEZ SUR LA PALETTE", "Cliquez à l'endroit voulu pour poser", "votre " + traduireForme(forme), color(255, 193, 7), centerX);
       dessinerFormeVibrante(centerX, 495);
     }
     else if (etatCourant == ETAT_ATTENTE_SELECTION_MOVE) {
-      afficherTexteFeedback("MODE DÉPLACEMENT (1/2)", "Cliquez sur une forme dans la Palette", "pour la sélectionner", color(255, 152, 0), centerX);
+      String precision = "";
+      if (!forme.equals("none")) precision += traduireForme(forme) + " ";
+      if (!couleur.equals("none")) precision += couleur;
+      String sousTitre = precision.trim().isEmpty() ? "Cliquez sur une forme dans la Palette" : "Cliquez sur : " + precision.trim();
+      afficherTexteFeedback("MODE DÉPLACEMENT (1/2)", sousTitre, "pour la sélectionner", color(255, 152, 0), centerX);
     }
     else if (etatCourant == ETAT_ATTENTE_DESTINATION_MOVE) {
       afficherTexteFeedback("MODE DÉPLACEMENT (2/2)", "Cliquez sur la nouvelle position", "dans la Palette pour la déposer", color(76, 175, 80), centerX);
@@ -250,16 +392,16 @@ class CommandeMultimodale {
       int restant = DUREE_VALIDITE_CLIC - ecoule;
       if (restant > 0) {
         float ratio = constrain((float)restant / DUREE_VALIDITE_CLIC, 0, 1);
-        
+
         fill(30, 35, 45);
         rect(centerX - 180, 535, 360, 12, 6);
-        
+
         if (ratio > 0.5) fill(76, 175, 80);
         else if (ratio > 0.25) fill(255, 193, 7);
         else fill(244, 67, 54);
-        
+
         rect(centerX - 180, 535, 360 * ratio, 12, 6);
-        
+
         fill(220); textSize(12); textAlign(CENTER);
         text("Pointage (" + x + ", " + y + ") actif pendant " + nf(restant / 1000.0, 1, 1) + "s", centerX, 562);
         textAlign(LEFT);
@@ -325,13 +467,13 @@ class CommandeMultimodale {
       text("Vide", px + 124, py + 1);
     }
   }
-  
+
   String traduireForme(String f) {
-    if (f.equals("SQUARE")) return "CARRÉ"; 
+    if (f.equals("SQUARE")) return "CARRÉ";
     if (f.equals("RECTANGLE")) return "RECTANGLE";
-    if (f.equals("CIRCLE")) return "CERCLE"; 
+    if (f.equals("CIRCLE")) return "CERCLE";
     if (f.equals("TRIANGLE")) return "TRIANGLE";
-    if (f.equals("DIAMOND")) return "LOSANGE"; 
+    if (f.equals("DIAMOND")) return "LOSANGE";
     return f;
   }
 
@@ -344,20 +486,20 @@ class CommandeMultimodale {
   }
 
   void dessinerFormeVibrante(int cx, int cy) {
-    pushMatrix(); translate(cx + random(-1.5, 1.5), cy + random(-1.5, 1.5)); 
-    if (couleur.equals("RED")) fill(244, 67, 54); 
+    pushMatrix(); translate(cx + random(-1.5, 1.5), cy + random(-1.5, 1.5));
+    if (couleur.equals("RED")) fill(244, 67, 54);
     else if (couleur.equals("GREEN")) fill(76, 175, 80);
-    else if (couleur.equals("BLUE")) fill(33, 150, 243); 
+    else if (couleur.equals("BLUE")) fill(33, 150, 243);
     else if (couleur.equals("YELLOW")) fill(255, 235, 59);
-    else if (couleur.equals("ORANGE")) fill(255, 152, 0); 
+    else if (couleur.equals("ORANGE")) fill(255, 152, 0);
     else if (couleur.equals("PURPLE")) fill(156, 39, 176);
-    else if (couleur.equals("DARK")) fill(33, 33, 33); 
-    else fill(158, 158, 158); 
-    
+    else if (couleur.equals("DARK")) fill(33, 33, 33);
+    else fill(158, 158, 158);
+
     stroke(255, 120); strokeWeight(2); rectMode(CENTER);
-    if (forme.equals("RECTANGLE")) rect(0, 0, 70, 44, 4); 
+    if (forme.equals("RECTANGLE")) rect(0, 0, 70, 44, 4);
     else if (forme.equals("SQUARE")) rect(0, 0, 52, 52, 4);
-    else if (forme.equals("CIRCLE")) ellipse(0, 0, 56, 56); 
+    else if (forme.equals("CIRCLE")) ellipse(0, 0, 56, 56);
     else if (forme.equals("TRIANGLE")) triangle(-28, 24, 0, -24, 28, 24);
     else if (forme.equals("DIAMOND")) quad(0, -30, 24, 0, 0, 30, -24, 0);
     noStroke(); rectMode(CORNER); popMatrix();
@@ -370,101 +512,178 @@ class CommandeMultimodale {
 Ivy bus;
 CommandeMultimodale cmd;
 
+final float SEUIL_CONFIANCE_VOIX = 0.55;
+
 volatile PImage camFrame = null;
 volatile long lastCamTime = 0;
 DatagramSocket videoSocket;
 
+boolean contientMot(String phraseNormalisee, String mot) {
+  return (" " + phraseNormalisee + " ").contains(" " + mot + " ");
+}
+
+void analyserCommandeVocale(String phraseBrute, String confStr) {
+  float conf = 1.0;
+  try {
+    conf = float(confStr.replace(',', '.').replace("'", "").trim());
+  } catch (Exception e) {
+    conf = 1.0;
+  }
+
+  if (conf < SEUIL_CONFIANCE_VOIX) {
+    println("--- VOIX IGNORÉE (Confiance " + nf(conf, 1, 2) + " < " + SEUIL_CONFIANCE_VOIX + ") : " + phraseBrute + " ---");
+    return;
+  }
+
+  String phrase = phraseBrute.toLowerCase().replace("'", " ").replace(",", " ").replace(".", " ").trim();
+  while (phrase.contains("  ")) phrase = phrase.replace("  ", " ");
+  println("\n--- VOIX REÇUE (conf=" + nf(conf, 1, 2) + ") : " + phrase + " ---");
+
+  // Annulation / Réinitialisation vocale
+  if (contientMot(phrase, "annuler") || contientMot(phrase, "quitter") || contientMot(phrase, "arrêter") || contientMot(phrase, "arreter")) {
+    cmd.reinitialiser();
+    try { bus.sendMsg("Palette AnnulerAction"); } catch (Exception e) {}
+    return;
+  }
+
+  cmd.modVoix = true;
+
+  // 1. Action
+  if (contientMot(phrase, "créer") || contientMot(phrase, "creer") || contientMot(phrase, "dessiner") || contientMot(phrase, "tracer") || contientMot(phrase, "ajouter")) {
+    cmd.action = "CREATE";
+  } else if (contientMot(phrase, "supprimer") || contientMot(phrase, "effacer") || contientMot(phrase, "détruire") || contientMot(phrase, "detruire")) {
+    cmd.action = "DELETE";
+  } else if (contientMot(phrase, "déplacer") || contientMot(phrase, "deplacer") || contientMot(phrase, "bouger")) {
+    cmd.action = "MOVE";
+  } else if (contientMot(phrase, "modifier") || contientMot(phrase, "changer") || contientMot(phrase, "colorier") || contientMot(phrase, "peindre")) {
+    cmd.action = "CHANGE_COLOR";
+  }
+
+  // 2. Forme
+  if (contientMot(phrase, "rectangle")) cmd.forme = "RECTANGLE";
+  else if (contientMot(phrase, "cercle") || contientMot(phrase, "rond") || contientMot(phrase, "ellipse")) cmd.forme = "CIRCLE";
+  else if (contientMot(phrase, "triangle")) cmd.forme = "TRIANGLE";
+  else if (contientMot(phrase, "losange")) cmd.forme = "DIAMOND";
+  else if (contientMot(phrase, "carré") || contientMot(phrase, "carre")) cmd.forme = "SQUARE";
+
+  // 3. Couleur explicite OU désignation "de cette couleur"
+  int idxCetteCouleur = phrase.indexOf("cette couleur");
+  if (idxCetteCouleur != -1) {
+    cmd.couleurRequise = true;
+    cmd.couleur = "none";
+  } else {
+    if (contientMot(phrase, "rouge")) { cmd.couleur = "RED"; cmd.couleurRequise = false; }
+    else if (contientMot(phrase, "vert")) { cmd.couleur = "GREEN"; cmd.couleurRequise = false; }
+    else if (contientMot(phrase, "bleu")) { cmd.couleur = "BLUE"; cmd.couleurRequise = false; }
+    else if (contientMot(phrase, "jaune")) { cmd.couleur = "YELLOW"; cmd.couleurRequise = false; }
+    else if (contientMot(phrase, "noir")) { cmd.couleur = "DARK"; cmd.couleurRequise = false; }
+    else if (contientMot(phrase, "orange")) { cmd.couleur = "ORANGE"; cmd.couleurRequise = false; }
+    else if (contientMot(phrase, "violet") || contientMot(phrase, "mauve")) { cmd.couleur = "PURPLE"; cmd.couleurRequise = false; }
+  }
+
+  // 4. Désignation spatiale ("ici", "là", "à cet endroit") et ordre relatif avec "de cette couleur"
+  int idxIci = -1;
+  if (contientMot(phrase, "ici")) idxIci = phrase.indexOf("ici");
+  else if (contientMot(phrase, "là")) idxIci = phrase.indexOf("là");
+  else if (phrase.contains("cet endroit")) idxIci = phrase.indexOf("cet endroit");
+
+  if (idxIci != -1) {
+    if (!cmd.positionRequise && cmd.couleurRequise && idxCetteCouleur == -1) {
+      // "de cette couleur" avait été dit dans un énoncé précédent, "ici" arrive après
+      cmd.positionAvantCouleur = false;
+    } else if (idxCetteCouleur != -1) {
+      cmd.positionAvantCouleur = (idxIci < idxCetteCouleur);
+    } else {
+      cmd.positionAvantCouleur = true;
+    }
+    cmd.positionRequise = true;
+  } else if (idxCetteCouleur != -1 && cmd.positionRequise) {
+    // "ici" avait été dit dans un énoncé précédent, "de cette couleur" arrive après
+    cmd.positionAvantCouleur = true;
+  }
+
+  cmd.mettreAJourEtat();
+}
+
 void setup() {
-  size(1120, 600); 
+  size(1120, 600);
   surface.setTitle("Tableau de Bord - Moteur de Fusion Multimodale");
   cmd = new CommandeMultimodale();
-  
+
   // Lancement du récepteur vidéo UDP en arrière-plan (Port 5005)
   lancerServeurVideoUDP();
-  
+
   try {
     bus = new Ivy("MoteurFusion", "Moteur prêt", null);
-    bus.start("127.255.255.255:2010"); 
-    
-    // --- A. ÉCOUTE DE LA VOIX ---
+    bus.start("127.255.255.255:2010");
+
+    // --- A1. ÉCOUTE DE LA VOIX RÉELLE (SRA5) ---
     bus.bindMsg("^sra5 Text=(.*) Confidence=(.*)", new IvyMessageListener() {
       public void receive(IvyClient client, String[] args) {
-        String phrase = args[0].toLowerCase().trim();
-        println("\n--- VOIX REÇUE : " + phrase + " ---");
-        
-        if (phrase.contains("créer") || phrase.contains("creer") || phrase.contains("dessiner") || phrase.contains("tracer") || phrase.contains("ajout")) {
-          cmd.action = "CREATE";
-        } else if (phrase.contains("supprimer") || phrase.contains("effacer") || phrase.contains("détruire")) {
-          cmd.action = "DELETE";
-        } else if (phrase.contains("déplacer") || phrase.contains("deplacer") || phrase.contains("bouger")) {
-          cmd.action = "MOVE";
-        } else if (phrase.contains("modifier") || phrase.contains("changer") || phrase.contains("couleur") || phrase.contains("peindre")) {
-          cmd.action = "CHANGE_COLOR";
-        }
-        
-        if (phrase.contains("rectangle")) cmd.forme = "RECTANGLE";
-        else if (phrase.contains("cercle") || phrase.contains("rond")) cmd.forme = "CIRCLE";
-        else if (phrase.contains("triangle")) cmd.forme = "TRIANGLE";
-        else if (phrase.contains("losange")) cmd.forme = "DIAMOND";
-        else if (phrase.contains("carré") || phrase.contains("carre")) cmd.forme = "SQUARE";
-        
-        if (phrase.contains("rouge")) cmd.couleur = "RED";
-        else if (phrase.contains("vert")) cmd.couleur = "GREEN";
-        else if (phrase.contains("bleu")) cmd.couleur = "BLUE";
-        else if (phrase.contains("jaune")) cmd.couleur = "YELLOW";
-        else if (phrase.contains("noir")) cmd.couleur = "DARK";
-        else if (phrase.contains("orange")) cmd.couleur = "ORANGE";
-        else if (phrase.contains("violet") || phrase.contains("mauve")) cmd.couleur = "PURPLE";
-        
-        if (phrase.contains("ici") || phrase.contains("là") || phrase.contains("la") || phrase.contains("endroit")) {
-          cmd.positionRequise = true;
-        }
-        
-        cmd.mettreAJourEtat(); 
+        analyserCommandeVocale(args[0], args[1]);
+      }
+    });
+
+    // --- A2. ÉCOUTE DU SIMULATEUR VOCAL (simu.pde) ---
+    bus.bindMsg("^sra5 Parsed='(.*)' Confidence=([^ ]+)", new IvyMessageListener() {
+      public void receive(IvyClient client, String[] args) {
+        analyserCommandeVocale(args[0], args[1]);
       }
     });
 
     // --- B. ÉCOUTE DES GESTES ($1 ET CAMÉRA PYTHON) ---
     bus.bindMsg("^OneDollarIvy Template=([^ ]+) Confidence=(.*)", new IvyMessageListener() {
       public void receive(IvyClient client, String[] args) {
-        String geste = args[0];
+        String geste = args[0].trim();
         println("\n--- GESTE REÇU : " + geste + " ---");
-        
-        if (geste.equalsIgnoreCase("rectangle") || geste.equalsIgnoreCase("rect")) cmd.forme = "RECTANGLE";
-        else if (geste.equalsIgnoreCase("circle") || geste.equalsIgnoreCase("cercle")) cmd.forme = "CIRCLE";
-        else if (geste.equalsIgnoreCase("triangle")) cmd.forme = "TRIANGLE";
-        else if (geste.equalsIgnoreCase("diamond") || geste.equalsIgnoreCase("losange")) cmd.forme = "DIAMOND";
-        else if (geste.equalsIgnoreCase("square") || geste.equalsIgnoreCase("carre")) cmd.forme = "SQUARE";
-        
-        cmd.mettreAJourEtat(); 
+        cmd.modGeste = true;
+
+        if (geste.equalsIgnoreCase("deplacer") || geste.equalsIgnoreCase("move") || geste.equalsIgnoreCase("fleche")) {
+          cmd.action = "MOVE";
+        } else if (geste.equalsIgnoreCase("supprimer") || geste.equalsIgnoreCase("delete")) {
+          cmd.action = "DELETE";
+        } else if (geste.equalsIgnoreCase("rectangle") || geste.equalsIgnoreCase("rect")) {
+          cmd.forme = "RECTANGLE";
+        } else if (geste.equalsIgnoreCase("circle") || geste.equalsIgnoreCase("cercle")) {
+          cmd.forme = "CIRCLE";
+        } else if (geste.equalsIgnoreCase("triangle")) {
+          cmd.forme = "TRIANGLE";
+        } else if (geste.equalsIgnoreCase("diamond") || geste.equalsIgnoreCase("losange")) {
+          cmd.forme = "DIAMOND";
+        } else if (geste.equalsIgnoreCase("square") || geste.equalsIgnoreCase("carre")) {
+          cmd.forme = "SQUARE";
+        }
+
+        cmd.mettreAJourEtat();
       }
     });
 
     // --- C. RETOURS D'ACTIONS DE LA PALETTE ---
     bus.bindMsg("^Palette FormeSelectionnee type=(.*) couleur=(.*)", new IvyMessageListener() {
       public void receive(IvyClient client, String[] args) {
-        cmd.forme = args[0];
-        cmd.couleur = args[1];
+        cmd.forme = args[0].trim();
+        cmd.couleur = args[1].trim();
+        cmd.modPointage = true;
         cmd.etatCourant = cmd.ETAT_ATTENTE_DESTINATION_MOVE;
       }
     });
-    
+
     bus.bindMsg("^Palette ActionTerminee", new IvyMessageListener() {
       public void receive(IvyClient client, String[] args) {
         cmd.reinitialiser();
       }
     });
 
-    // --- D. ÉCOUTE DES CLICS SOURIS ---
-    bus.bindMsg("^Palette MouseClicked x=(.*) y=(.*)", new IvyMessageListener() {
+    // --- D. ÉCOUTE DES CLICS SOURIS SUR LA PALETTE ---
+    bus.bindMsg("^Palette MouseClicked x=([0-9]+) y=([0-9]+) couleur=([^ ]+) type=([^ ]+)", new IvyMessageListener() {
       public void receive(IvyClient client, String[] args) {
-        if (cmd.etatCourant == cmd.ETAT_INIT || cmd.etatCourant == cmd.ETAT_ATTENTE_INFO || cmd.etatCourant == cmd.ETAT_ATTENTE_CLIC) {
-          cmd.x = int(args[0]);
-          cmd.y = int(args[1]);
-          cmd.tempsClic = millis();
-          println("\n--- CLIC REÇU : X=" + cmd.x + " Y=" + cmd.y + " (Valide 5s) ---");
-          cmd.mettreAJourEtat(); 
-        }
+        cmd.traiterClicPalette(int(args[0]), int(args[1]), args[2].trim(), args[3].trim());
+      }
+    });
+
+    bus.bindMsg("^Palette MouseClicked x=([0-9]+) y=([0-9]+)$", new IvyMessageListener() {
+      public void receive(IvyClient client, String[] args) {
+        cmd.traiterClicPalette(int(args[0]), int(args[1]), "NONE", "NONE");
       }
     });
 
@@ -503,20 +722,20 @@ void lancerServeurVideoUDP() {
 }
 
 void draw() {
-  background(28, 32, 42); 
-  
+  background(28, 32, 42);
+
   cmd.verifierTimeoutClic();
-  
+
   fill(255); textSize(22); textAlign(CENTER);
   text("MOTEUR DE FUSION MULTIMODALE", width/2, 34);
   textSize(13); fill(165);
   text("Combinez la Voix, le Geste ($1), la Caméra (Doigts) et le Pointage Souris", width/2, 54);
   textAlign(LEFT);
-  
+
   cmd.dessinerInterface();
-  
+
   fill(120); textSize(12); textAlign(CENTER);
-  text("Appuyez sur la touche 'R' pour annuler l'action en cours et vider la mémoire", width/2, 590);
+  text("Appuyez sur la touche 'R' (ou dites \"Annuler\") pour réinitialiser l'action en cours", width/2, 590);
   textAlign(LEFT);
 }
 

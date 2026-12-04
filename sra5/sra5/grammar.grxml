@@ -1,119 +1,132 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!DOCTYPE grammar PUBLIC "-//W3C//DTD GRAMMAR 1.0//EN" "grammar.dtd">
-<!-- the default grammar language is FR  -->
-<grammar  version="1.0"
-          mode ="voice"
-          xmlns="http://www.w3.org/2001/06/grammar"
-          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
-          xsi:schemaLocation="http://www.w3.org/2001/06/grammar grammar.xsd"
-          xml:lang="fr-FR" root="Speech_Recognition" tag-format="semantics/1.0">
+<!-- Grammaire SRGS française - Moteur de Fusion Multimodale -->
+<grammar version="1.0"
+         mode="voice"
+         xmlns="http://www.w3.org/2001/06/grammar"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://www.w3.org/2001/06/grammar grammar.xsd"
+         xml:lang="fr-FR" root="Speech_Recognition" tag-format="semantics/1.0">
 
-	<rule id="Speech_Recognition" scope="public">
-        <tag> 
-            out.action="none"; 
-            out.pointage="none"; 
-            out.forme="none"; 
-            out.couleur="none"; 
-            out.localisation="none"; 
-			out.geste="none"; 
-        </tag>
+  <rule id="Speech_Recognition" scope="public">
+    <tag>
+      out.action="none";
+      out.pointage="none";
+      out.forme="none";
+      out.couleur="none";
+      out.localisation="none";
+    </tag>
 
-        <!-- Action -->
-		<item> <ruleref uri="#action"/> <tag> out.action = rules.action </tag></item>
-		<!-- Geste -->
-		<item repeat="0-1"> <ruleref uri="#geste"/> <tag> out.geste = rules.geste </tag></item>
-        <!-- Pointage et forme -->
-        <item repeat="0-1"> <ruleref uri="#pointage"/> <tag> out.pointage = rules.pointage </tag></item>
-		<item repeat="0-1"> <ruleref uri="#forme"/> <tag> out.forme = rules.forme </tag></item>
-		
-        <!-- Couleur et Localisation -->
-        <item repeat="0-1">
-            <one-of>
-                <!-- Couleur d'abord -->
-                <item>
-                    <ruleref uri="#couleur"/> <tag> out.couleur = rules.couleur </tag>
-                    <item repeat="0-1"> <ruleref uri="#localisation"/> <tag> out.localisation = rules.localisation </tag></item>
-                </item>
-                <!-- Localisation d'abord -->
-                <item>
-                    <ruleref uri="#localisation"/> <tag> out.localisation = rules.localisation </tag>
-                    <item repeat="0-1"> <ruleref uri="#couleur"/> <tag> out.couleur = rules.couleur </tag></item>
-                </item>
-            </one-of>
-        </item>
+    <one-of>
+      <!-- 1. Commande initiée par un verbe d'action -->
+      <item>
+        <ruleref uri="#action"/> <tag> out.action = rules.action; </tag>
+        <item repeat="0-1"> <ruleref uri="#determinant"/> <tag> out.pointage = rules.determinant; </tag> </item>
+        <item repeat="0-1"> <ruleref uri="#forme"/> <tag> out.forme = rules.forme; </tag> </item>
+        <item repeat="0-1"> <ruleref uri="#complement"/> <tag> out.couleur = rules.complement.couleur; out.localisation = rules.complement.localisation; </tag> </item>
+      </item>
 
-		<ruleref special="GARBAGE"/>
-		
-		<tag> out = "action=" + out.action + " where=" + out.pointage + " form=" + out.forme + " color=" + out.couleur + " localisation=" + out.localisation + " geste=" + out.geste </tag> 
-	</rule>
+      <!-- 2. Compléments vocaux incrémentaux (forme, couleur et/ou localisation seuls) -->
+      <item>
+        <item repeat="0-1"> <ruleref uri="#determinant"/> </item>
+        <ruleref uri="#forme"/> <tag> out.forme = rules.forme; </tag>
+        <item repeat="0-1"> <ruleref uri="#complement"/> <tag> out.couleur = rules.complement.couleur; out.localisation = rules.complement.localisation; </tag> </item>
+      </item>
 
-	<rule id="action">
-		<one-of>
-			<item> créer <tag> out = "CREATE" </tag></item>
-			<item> dessiner <tag> out = "CREATE" </tag></item>
-			<item> tracer <tag> out = "CREATE" </tag></item>
+      <item>
+        <ruleref uri="#complement"/> <tag> out.couleur = rules.complement.couleur; out.localisation = rules.complement.localisation; </tag>
+      </item>
+    </one-of>
 
-			<item> supprimer <tag> out = "DELETE" </tag></item>
-			<item> effacer <tag> out = "DELETE" </tag></item>
-			
-			<item> déplacer  <tag> out = "MOVE" </tag></item>
-			<item> bouger  <tag> out = "MOVE" </tag></item>
+    <tag> out = "action=" + out.action + " where=" + out.pointage + " form=" + out.forme + " color=" + out.couleur + " localisation=" + out.localisation; </tag>
+  </rule>
 
-			<item> modifier  <tag> out = "SWITCH" </tag></item>
-			<item> changer  <tag> out = "SWITCH" </tag></item>
+  <!-- Ordre flexible entre couleur et localisation -->
+  <rule id="complement">
+    <tag> out.couleur="none"; out.localisation="none"; </tag>
+    <one-of>
+      <item>
+        <ruleref uri="#couleur"/> <tag> out.couleur = rules.couleur; </tag>
+        <item repeat="0-1"> <ruleref uri="#localisation"/> <tag> out.localisation = rules.localisation; </tag> </item>
+      </item>
+      <item>
+        <ruleref uri="#localisation"/> <tag> out.localisation = rules.localisation; </tag>
+        <item repeat="0-1"> <ruleref uri="#couleur"/> <tag> out.couleur = rules.couleur; </tag> </item>
+      </item>
+    </one-of>
+  </rule>
 
-			<item> quitter <tag> out = "QUIT" </tag></item>
-			<item> sortir <tag> out = "QUIT" </tag></item>
-			<item> arrêter <tag> out = "QUIT" </tag></item>
-		</one-of>
-	</rule>
+  <rule id="action">
+    <one-of>
+      <item> créer <tag> out = "CREATE"; </tag> </item>
+      <item> dessiner <tag> out = "CREATE"; </tag> </item>
+      <item> tracer <tag> out = "CREATE"; </tag> </item>
+      <item> ajouter <tag> out = "CREATE"; </tag> </item>
 
-	<rule id="geste">
-		<ruleref special="GARBAGE"/>
-		<item> avec geste <tag> out = "TRUE" </tag></item>
-	</rule>
+      <item> déplacer <tag> out = "MOVE"; </tag> </item>
+      <item> bouger <tag> out = "MOVE"; </tag> </item>
 
-	<rule id="pointage">
-		<one-of>
-			<item> cette forme <tag> out = "THIS" </tag></item>
-			<item> ce <tag> out = "THIS" </tag></item>
-			<item> ça <tag> out = "THIS" </tag></item>
-			<item> ceci <tag> out = "THIS" </tag></item>
-		</one-of>
-	</rule>
+      <item> supprimer <tag> out = "DELETE"; </tag> </item>
+      <item> effacer <tag> out = "DELETE"; </tag> </item>
+      <item> détruire <tag> out = "DELETE"; </tag> </item>
 
-	<rule id="forme">
-		<ruleref special="GARBAGE"/>			
-		<one-of>
-			<item> triangle <tag> out = "TRIANGLE" </tag></item>
-			<item> losange <tag> out = "DIAMOND" </tag></item>
-			<item> cercle <tag> out = "CIRCLE" </tag></item>
-			<item> carré <tag> out = "CARRE" </tag></item>
-			<item> rectangle <tag> out = "RECTANGLE" </tag></item>
-			<item> étoile <tag> out = "ETOILE" </tag></item>
-		</one-of>
-	</rule>
+      <item> modifier <tag> out = "CHANGE_COLOR"; </tag> </item>
+      <item> changer <tag> out = "CHANGE_COLOR"; </tag> </item>
+      <item> colorier <tag> out = "CHANGE_COLOR"; </tag> </item>
+      <item> peindre <tag> out = "CHANGE_COLOR"; </tag> </item>
 
-	<rule id="couleur">
-		<ruleref special="GARBAGE"/>
-		<one-of>
-			<item> rouge <tag> out = "RED" </tag></item>
-			<item> orange <tag> out = "ORANGE" </tag></item>
-			<item> jaune <tag> out = "YELLOW" </tag></item>
-			<item> vert <tag> out = "GREEN" </tag></item>
-			<item> bleu <tag> out = "BLUE" </tag></item>
-			<item> violet <tag> out = "PURPLE" </tag></item>
-			<item> noir <tag> out = "DARK" </tag></item>
+      <item> annuler <tag> out = "CANCEL"; </tag> </item>
+      <item> quitter <tag> out = "QUIT"; </tag> </item>
+      <item> arrêter <tag> out = "QUIT"; </tag> </item>
+    </one-of>
+  </rule>
 
-			<item> de cette couleur <tag> out = "THIS_COLOR" </tag></item>
-		</one-of> 
-	</rule>
+  <rule id="determinant">
+    <one-of>
+      <item> un <tag> out = "NONE"; </tag> </item>
+      <item> une <tag> out = "NONE"; </tag> </item>
+      <item> le <tag> out = "NONE"; </tag> </item>
+      <item> la <tag> out = "NONE"; </tag> </item>
+      <item> ce <tag> out = "THIS"; </tag> </item>
+      <item> cet <tag> out = "THIS"; </tag> </item>
+      <item> cette <tag> out = "THIS"; </tag> </item>
+      <item> cette forme <tag> out = "THIS"; </tag> </item>
+      <item> cet objet <tag> out = "THIS"; </tag> </item>
+      <item> ça <tag> out = "THIS"; </tag> </item>
+      <item> ceci <tag> out = "THIS"; </tag> </item>
+    </one-of>
+  </rule>
 
-	<rule id="localisation">
-		<one-of>
-			<item> là <tag> out = "THERE" </tag></item>
-			<item> ici <tag> out = "THERE" </tag></item>
-			<item> à cet endroit <tag> out = "THERE" </tag></item>
-		</one-of>
-	</rule>
+  <rule id="forme">
+    <one-of>
+      <item> rectangle <tag> out = "RECTANGLE"; </tag> </item>
+      <item> carré <tag> out = "SQUARE"; </tag> </item>
+      <item> cercle <tag> out = "CIRCLE"; </tag> </item>
+      <item> rond <tag> out = "CIRCLE"; </tag> </item>
+      <item> triangle <tag> out = "TRIANGLE"; </tag> </item>
+      <item> losange <tag> out = "DIAMOND"; </tag> </item>
+    </one-of>
+  </rule>
+
+  <rule id="couleur">
+    <item repeat="0-1"> en </item>
+    <one-of>
+      <item> rouge <tag> out = "RED"; </tag> </item>
+      <item> vert <tag> out = "GREEN"; </tag> </item>
+      <item> bleu <tag> out = "BLUE"; </tag> </item>
+      <item> jaune <tag> out = "YELLOW"; </tag> </item>
+      <item> orange <tag> out = "ORANGE"; </tag> </item>
+      <item> violet <tag> out = "PURPLE"; </tag> </item>
+      <item> noir <tag> out = "DARK"; </tag> </item>
+      <item> de cette couleur <tag> out = "THIS_COLOR"; </tag> </item>
+    </one-of>
+  </rule>
+
+  <rule id="localisation">
+    <one-of>
+      <item> ici <tag> out = "THERE"; </tag> </item>
+      <item> là <tag> out = "THERE"; </tag> </item>
+      <item> à cet endroit <tag> out = "THERE"; </tag> </item>
+    </one-of>
+  </rule>
 </grammar>

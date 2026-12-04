@@ -16,6 +16,8 @@ int mode_palette = MODE_INITIAL;
 int indice_forme = -1;         
 int indice_forme_glissee = -1; 
 String couleur_en_attente = "";
+String filtre_type_deplacement = "none";
+String filtre_couleur_deplacement = "none";
 
 Ivy bus;
 
@@ -37,19 +39,18 @@ void setup() {
     // 1. CRÉER
     bus.bindMsg("^Palette CreerObjet type=(.*) x=(.*) y=(.*) couleur=(.*)", new IvyMessageListener() {
       public void receive(IvyClient client, String[] args) {
-        String typeForme = args[0];
-        int cx = int(args[1]);
-        int cy = int(args[2]);
-        String couleurForme = args[3];
+        String typeForme = args[0].trim();
+        int cx = int(args[1].trim());
+        int cy = int(args[2].trim());
+        String couleurForme = args[3].trim();
         
         Point p = new Point(cx, cy);
         Forme nouvelleForme = null;
         
-        if (typeForme.equals("RECTANGLE")) nouvelleForme = new Rectangle(p);
+        if (typeForme.equals("RECTANGLE") || typeForme.equals("SQUARE")) nouvelleForme = new Rectangle(p);
         else if (typeForme.equals("CIRCLE")) nouvelleForme = new Cercle(p);
         else if (typeForme.equals("TRIANGLE")) nouvelleForme = new Triangle(p);
         else if (typeForme.equals("DIAMOND")) nouvelleForme = new Losange(p);
-        else if (typeForme.equals("SQUARE")) nouvelleForme = new Rectangle(p);
         
         if (nouvelleForme != null) {
           applyColorToForme(nouvelleForme, couleurForme);
@@ -61,9 +62,23 @@ void setup() {
       }
     });
     
-    // 2. MODES COMMANDÉS PAR LA FUSION
-    bus.bindMsg("^Palette ModeDeplacement", new IvyMessageListener() {
-      public void receive(IvyClient client, String[] args) { mode_palette = MODE_DEPLACER_SEL; }
+    // 2. MODES COMMANDÉS PAR LA FUSION (avec filtres optionnels pour désambiguïser le déplacement)
+    bus.bindMsg("^Palette ModeDeplacement type=([^ ]+) couleur=([^ ]+)", new IvyMessageListener() {
+      public void receive(IvyClient client, String[] args) {
+        filtre_type_deplacement = args[0].trim();
+        filtre_couleur_deplacement = args[1].trim();
+        if (mode_palette != MODE_DEPLACER_DEST) {
+          mode_palette = MODE_DEPLACER_SEL;
+        }
+      }
+    });
+
+    bus.bindMsg("^Palette ModeDeplacement$", new IvyMessageListener() {
+      public void receive(IvyClient client, String[] args) {
+        filtre_type_deplacement = "none";
+        filtre_couleur_deplacement = "none";
+        mode_palette = MODE_DEPLACER_SEL;
+      }
     });
     
     bus.bindMsg("^Palette ModeSuppression", new IvyMessageListener() {
@@ -72,7 +87,7 @@ void setup() {
     
     bus.bindMsg("^Palette ModeCouleur couleur=(.*)", new IvyMessageListener() {
       public void receive(IvyClient client, String[] args) { 
-        couleur_en_attente = args[0];
+        couleur_en_attente = args[0].trim();
         mode_palette = MODE_CHANGER_COULEUR; 
       }
     });
@@ -81,10 +96,27 @@ void setup() {
       public void receive(IvyClient client, String[] args) {
         mode_palette = MODE_AFFICHER;
         indice_forme = -1;
+        filtre_type_deplacement = "none";
+        filtre_couleur_deplacement = "none";
       }
     });
 
   } catch (IvyException ie) {}
+}
+
+boolean correspondFiltreType(String typeForme, String filtre) {
+  if (filtre == null || filtre.equals("none") || filtre.equals("")) return true;
+  if (filtre.equals(typeForme)) return true;
+  if ((filtre.equals("RECTANGLE") || filtre.equals("SQUARE")) &&
+      (typeForme.equals("RECTANGLE") || typeForme.equals("SQUARE"))) {
+    return true;
+  }
+  return false;
+}
+
+boolean correspondFiltreCouleur(String couleurForme, String filtre) {
+  if (filtre == null || filtre.equals("none") || filtre.equals("")) return true;
+  return filtre.equals(couleurForme);
 }
 
 void applyColorToForme(Forme f, String c) {
@@ -107,7 +139,10 @@ void draw() {
   
   // Bandeau d'instruction en haut de la Palette
   if (mode_palette == MODE_DEPLACER_SEL) {
-    dessinerBandeau("MODE DÉPLACEMENT : Cliquez sur la forme à attraper", color(255, 152, 0));
+    String detail = "";
+    if (!filtre_type_deplacement.equals("none")) detail += " [" + filtre_type_deplacement + "]";
+    if (!filtre_couleur_deplacement.equals("none")) detail += " [" + filtre_couleur_deplacement + "]";
+    dessinerBandeau("MODE DÉPLACEMENT : Cliquez sur la forme à attraper" + detail, color(255, 152, 0));
   } else if (mode_palette == MODE_DEPLACER_DEST) {
     dessinerBandeau("DÉPLACEMENT : Cliquez au nouvel emplacement", color(76, 175, 80));
   } else if (mode_palette == MODE_SUPPRIMER) {
@@ -130,16 +165,19 @@ void dessinerBandeau(String texte, color c) {
 void mousePressed() { 
   Point p = new Point(mouseX, mouseY);
   
-  // A. Mode Déplacement (Clic 1 : Sélection)
+  // A. Mode Déplacement (Clic 1 : Sélection avec désambiguïsation type/couleur)
   if (mode_palette == MODE_DEPLACER_SEL) {
     for (int i = formes.size() - 1; i >= 0; i--) { 
-      if ((formes.get(i)).isClicked(p)) {
+      if ((formes.get(i)).isClicked(p) &&
+          correspondFiltreType(typesFormes.get(i), filtre_type_deplacement) &&
+          correspondFiltreCouleur(couleursFormes.get(i), filtre_couleur_deplacement)) {
         indice_forme = i;
         mode_palette = MODE_DEPLACER_DEST;
         try { bus.sendMsg("Palette FormeSelectionnee type=" + typesFormes.get(i) + " couleur=" + couleursFormes.get(i)); } catch (Exception e) {}
         return; 
       }
     }
+    return;
   }
   // B. Mode Déplacement (Clic 2 : Destination)
   else if (mode_palette == MODE_DEPLACER_DEST) {
@@ -147,7 +185,9 @@ void mousePressed() {
       (formes.get(indice_forme)).setLocation(p);
       indice_forme = -1; 
     }
-    mode_palette = MODE_AFFICHER; 
+    mode_palette = MODE_AFFICHER;
+    filtre_type_deplacement = "none";
+    filtre_couleur_deplacement = "none";
     try { bus.sendMsg("Palette ActionTerminee"); } catch (Exception e) {}
     return;
   }
@@ -163,6 +203,7 @@ void mousePressed() {
         return;
       }
     }
+    return;
   }
   // D. Mode Changement de couleur
   else if (mode_palette == MODE_CHANGER_COULEUR) {
@@ -175,18 +216,27 @@ void mousePressed() {
         return;
       }
     }
+    return;
   }
   
-  // E. Sinon : envoi du clic au moteur de fusion pour les créations + support du drag & drop manuel
-  try { if (bus != null) bus.sendMsg("Palette MouseClicked x=" + mouseX + " y=" + mouseY); } catch (Exception e) {}
-  
+  // E. Sinon : recherche d'une forme sous le clic (utile pour "de cette couleur") et envoi au moteur de fusion
+  String couleurCliquee = "NONE";
+  String typeClique = "NONE";
   indice_forme_glissee = -1;
   for (int i = formes.size() - 1; i >= 0; i--) { 
     if ((formes.get(i)).isClicked(p)) {
-      indice_forme_glissee = i; 
+      indice_forme_glissee = i;
+      couleurCliquee = couleursFormes.get(i);
+      typeClique = typesFormes.get(i);
       break;
     }
   }
+  
+  try {
+    if (bus != null) {
+      bus.sendMsg("Palette MouseClicked x=" + mouseX + " y=" + mouseY + " couleur=" + couleurCliquee + " type=" + typeClique);
+    }
+  } catch (Exception e) {}
 }
 
 void mouseDragged() {
