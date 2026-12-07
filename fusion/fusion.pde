@@ -522,13 +522,104 @@ boolean contientMot(String phraseNormalisee, String mot) {
   return (" " + phraseNormalisee + " ").contains(" " + mot + " ");
 }
 
-void analyserCommandeVocale(String phraseBrute, String confStr) {
-  float conf = 1.0;
+float parserConfiance(String confStr) {
+  if (confStr == null) return 1.0;
   try {
-    conf = float(confStr.replace(',', '.').replace("'", "").trim());
+    return Float.parseFloat(confStr.replace(',', '.').replace("'", "").trim());
   } catch (Exception e) {
-    conf = 1.0;
+    return 1.0;
   }
+}
+
+void traiterMessageSra5Parsed(String payloadBrut, String confStr) {
+  if (payloadBrut == null) return;
+  String clean = payloadBrut.trim();
+  if ((clean.startsWith("'") && clean.endsWith("'")) || (clean.startsWith("\"") && clean.endsWith("\""))) {
+    if (clean.length() >= 2) clean = clean.substring(1, clean.length() - 1).trim();
+  }
+  if (clean.equals("")) return;
+
+  if (clean.contains("action=") || clean.contains("form=") || clean.contains("color=") || clean.contains("localisation=")) {
+    analyserCommandeSemantique(clean, confStr);
+  } else {
+    analyserCommandeVocale(clean, confStr);
+  }
+}
+
+void analyserCommandeSemantique(String payload, String confStr) {
+  float conf = parserConfiance(confStr);
+  if (conf < SEUIL_CONFIANCE_VOIX) {
+    println("--- VOIX IGNORÉE (Confiance " + nf(conf, 1, 2) + " < " + SEUIL_CONFIANCE_VOIX + ") : " + payload + " ---");
+    return;
+  }
+
+  String actionVoc = "none";
+  String formVoc = "none";
+  String colorVoc = "none";
+  String locVoc = "none";
+
+  String[] tokens = splitTokens(payload, " \t");
+  for (int i = 0; i < tokens.length; i++) {
+    String tok = tokens[i];
+    int eq = tok.indexOf('=');
+    if (eq <= 0 || eq >= tok.length() - 1) continue;
+    String k = tok.substring(0, eq).trim().toLowerCase();
+    String v = tok.substring(eq + 1).trim();
+    if (k.equals("action")) actionVoc = v;
+    else if (k.equals("form") || k.equals("forme")) formVoc = v;
+    else if (k.equals("color") || k.equals("couleur")) colorVoc = v;
+    else if (k.equals("localisation") || k.equals("loc")) locVoc = v;
+  }
+
+  println("\n--- VOIX SÉMANTIQUE REÇUE (conf=" + nf(conf, 1, 2) + ") : " + payload + " ---");
+
+  if (actionVoc.equalsIgnoreCase("CANCEL") || actionVoc.equalsIgnoreCase("QUIT")) {
+    cmd.reinitialiser();
+    try { bus.sendMsg("Palette AnnulerAction"); } catch (Exception e) {}
+    return;
+  }
+
+  cmd.modVoix = true;
+
+  if (!actionVoc.equalsIgnoreCase("none")) {
+    if (actionVoc.equalsIgnoreCase("SWITCH")) cmd.action = "CHANGE_COLOR";
+    else cmd.action = actionVoc.toUpperCase();
+  }
+
+  if (!formVoc.equalsIgnoreCase("none")) {
+    String f = formVoc.toUpperCase();
+    if (f.equals("CERCLE")) f = "CIRCLE";
+    else if (f.equals("CARRE")) f = "SQUARE";
+    else if (f.equals("LOSANGE")) f = "DIAMOND";
+    cmd.forme = f;
+  }
+
+  boolean ditCetteCouleur = colorVoc.equalsIgnoreCase("THIS_COLOR");
+  if (ditCetteCouleur) {
+    cmd.couleurRequise = true;
+    cmd.couleur = "none";
+  } else if (!colorVoc.equalsIgnoreCase("none")) {
+    cmd.couleur = colorVoc.toUpperCase();
+    cmd.couleurRequise = false;
+  }
+
+  boolean ditIci = locVoc.equalsIgnoreCase("THERE");
+  if (ditIci) {
+    if (!cmd.positionRequise && cmd.couleurRequise && !ditCetteCouleur) {
+      cmd.positionAvantCouleur = false;
+    } else {
+      cmd.positionAvantCouleur = true;
+    }
+    cmd.positionRequise = true;
+  } else if (ditCetteCouleur && cmd.positionRequise) {
+    cmd.positionAvantCouleur = true;
+  }
+
+  cmd.mettreAJourEtat();
+}
+
+void analyserCommandeVocale(String phraseBrute, String confStr) {
+  float conf = parserConfiance(confStr);
 
   if (conf < SEUIL_CONFIANCE_VOIX) {
     println("--- VOIX IGNORÉE (Confiance " + nf(conf, 1, 2) + " < " + SEUIL_CONFIANCE_VOIX + ") : " + phraseBrute + " ---");
@@ -617,17 +708,17 @@ void setup() {
     bus = new Ivy("MoteurFusion", "Moteur prêt", null);
     bus.start("127.255.255.255:2010");
 
-    // --- A1. ÉCOUTE DE LA VOIX RÉELLE (SRA5) ---
-    bus.bindMsg("^sra5 Text=(.*) Confidence=(.*)", new IvyMessageListener() {
+    // --- A1. ÉCOUTE DE LA VOIX RÉELLE (SRA5 -p off) ---
+    bus.bindMsg("^sra5 Text=(.*) Confidence=([^ ]+)", new IvyMessageListener() {
       public void receive(IvyClient client, String[] args) {
         analyserCommandeVocale(args[0], args[1]);
       }
     });
 
-    // --- A2. ÉCOUTE DU SIMULATEUR VOCAL (simu.pde) ---
-    bus.bindMsg("^sra5 Parsed='(.*)' Confidence=([^ ]+)", new IvyMessageListener() {
+    // --- A2. ÉCOUTE DE SRA5 (-p on) ET DU SIMULATEUR VOCAL (simu.pde) ---
+    bus.bindMsg("^sra5 Parsed=(.*) Confidence=([^ ]+)", new IvyMessageListener() {
       public void receive(IvyClient client, String[] args) {
-        analyserCommandeVocale(args[0], args[1]);
+        traiterMessageSra5Parsed(args[0], args[1]);
       }
     });
 

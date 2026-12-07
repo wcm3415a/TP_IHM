@@ -327,8 +327,8 @@ void initIvyAndVideo() {
     ivyConnected = true;
     logIvyEvent("Bus Ivy connecté (127.255.255.255:2010)");
 
-    // Voix reelle SRA5
-    ivyBus.bindMsg("^sra5 Text=(.*) Confidence=(.*)", new IvyMessageListener() {
+    // Voix reelle SRA5 en mode -p off (texte brut)
+    ivyBus.bindMsg("^sra5 Text=(.*) Confidence=([^ ]+)", new IvyMessageListener() {
       public void receive(IvyClient client, final String[] args) {
         uiEventQueue.add(new Runnable() {
           public void run() {
@@ -338,12 +338,32 @@ void initIvyAndVideo() {
       }
     });
 
-    // Simulateur vocal externe simu.pde
-    ivyBus.bindMsg("^sra5 Parsed='(.*)' Confidence=([^ ]+)", new IvyMessageListener() {
+    // Voix reelle SRA5 en mode -p on (tags semantiques) ET simulateur externe simu.pde
+    ivyBus.bindMsg("^sra5 Parsed=(.*) Confidence=([^ ]+)", new IvyMessageListener() {
       public void receive(IvyClient client, final String[] args) {
         uiEventQueue.add(new Runnable() {
           public void run() {
-            analyserCommandeVocale(args[0], args[1], "SimuExterne");
+            traiterMessageSra5Parsed(args[0], args[1]);
+          }
+        });
+      }
+    });
+
+    // Evenements de diagnostic SRA5 (grammaire chargee / parole rejetee)
+    ivyBus.bindMsg("^sra5 Event=(.*)", new IvyMessageListener() {
+      public void receive(IvyClient client, final String[] args) {
+        uiEventQueue.add(new Runnable() {
+          public void run() {
+            String evt = args[0].trim();
+            if (evt.equals("Speech_Rejected")) {
+              logIvyEvent("SRA5 : parole non reconnue");
+            } else if (evt.equals("Grammar_Loaded")) {
+              sra5StatusText = "Actif";
+              logIvyEvent("SRA5 : grammaire chargée");
+            } else if (evt.equals("Grammar_Error")) {
+              sra5StatusText = "Erreur";
+              logIvyEvent("SRA5 : erreur de grammaire");
+            }
           }
         });
       }
@@ -435,13 +455,134 @@ boolean contientMot(String phraseNormalisee, String mot) {
   return (" " + phraseNormalisee + " ").contains(" " + mot + " ");
 }
 
-void analyserCommandeVocale(String phraseBrute, String confStr, String source) {
-  float conf = 1.0;
+float parserConfiance(String confStr) {
+  if (confStr == null) return 1.0;
   try {
-    conf = float(confStr.replace(',', '.').replace("'", "").trim());
+    return Float.parseFloat(confStr.replace(',', '.').replace("'", "").trim());
   } catch (Exception e) {
-    conf = 1.0;
+    return 1.0;
   }
+}
+
+void traiterMessageSra5Parsed(String payloadBrut, String confStr) {
+  if (payloadBrut == null) return;
+  String clean = payloadBrut.trim();
+  if ((clean.startsWith("'") && clean.endsWith("'")) || (clean.startsWith("\"") && clean.endsWith("\""))) {
+    if (clean.length() >= 2) clean = clean.substring(1, clean.length() - 1).trim();
+  }
+  if (clean.equals("")) return;
+
+  // Format semantique emis par sra5.exe -p on :
+  // action=CREATE where=NONE form=SQUARE color=RED localisation=THERE
+  if (clean.contains("action=") || clean.contains("form=") || clean.contains("color=") || clean.contains("localisation=")) {
+    analyserCommandeSemantique(clean, confStr, "SRA5");
+  } else {
+    // Format phrase naturelle emis par simu.pde ou Debug
+    analyserCommandeVocale(clean, confStr, "SimuExterne");
+  }
+}
+
+void analyserCommandeSemantique(String payload, String confStr, String source) {
+  float conf = parserConfiance(confStr);
+  if (conf < SEUIL_CONFIANCE_VOIX) {
+    logIvyEvent("Voix ignorée (conf=" + nf(conf, 1, 2) + ") : " + payload);
+    return;
+  }
+
+  String actionVoc = "none";
+  String formVoc = "none";
+  String colorVoc = "none";
+  String locVoc = "none";
+
+  String[] tokens = splitTokens(payload, " \t");
+  for (int i = 0; i < tokens.length; i++) {
+    String tok = tokens[i];
+    int eq = tok.indexOf('=');
+    if (eq <= 0 || eq >= tok.length() - 1) continue;
+    String k = tok.substring(0, eq).trim().toLowerCase();
+    String v = tok.substring(eq + 1).trim();
+    if (k.equals("action")) actionVoc = v;
+    else if (k.equals("form") || k.equals("forme")) formVoc = v;
+    else if (k.equals("color") || k.equals("couleur")) colorVoc = v;
+    else if (k.equals("localisation") || k.equals("loc")) locVoc = v;
+  }
+
+  ArrayList<String> parts = new ArrayList<String>();
+  if (!actionVoc.equalsIgnoreCase("none")) {
+    if (actionVoc.equalsIgnoreCase("CANCEL")) parts.add("annuler");
+    else if (actionVoc.equalsIgnoreCase("QUIT")) parts.add("quitter");
+    else if (actionVoc.equalsIgnoreCase("SWITCH")) parts.add("modifier");
+    else parts.add(fusionCmd.traduireAction(actionVoc.toUpperCase()).toLowerCase());
+  }
+  if (!formVoc.equalsIgnoreCase("none")) {
+    parts.add(fusionCmd.traduireForme(formVoc.toUpperCase()).toLowerCase());
+  }
+  if (colorVoc.equalsIgnoreCase("THIS_COLOR")) {
+    parts.add("de cette couleur");
+  } else if (!colorVoc.equalsIgnoreCase("none")) {
+    parts.add(traduireCouleurFR(colorVoc.toUpperCase()).toLowerCase());
+  }
+  if (locVoc.equalsIgnoreCase("THERE")) {
+    parts.add("ici");
+  }
+  String resume = parts.size() > 0 ? join(parts.toArray(new String[0]), " ") : payload;
+
+  fusionCmd.dernierePhraseVoix = resume;
+  fusionCmd.dernierePhraseMs = millis();
+  logIvyEvent("Voix [" + source + " " + int(conf * 100) + "%] : \"" + resume + "\"");
+
+  // Annulation
+  if (actionVoc.equalsIgnoreCase("CANCEL") || actionVoc.equalsIgnoreCase("QUIT")) {
+    fusionCmd.reinitialiser();
+    envoyerAnnulationPalette();
+    return;
+  }
+
+  fusionCmd.modVoix = true;
+
+  // 1. Action
+  if (!actionVoc.equalsIgnoreCase("none")) {
+    if (actionVoc.equalsIgnoreCase("SWITCH")) fusionCmd.action = "CHANGE_COLOR";
+    else fusionCmd.action = actionVoc.toUpperCase();
+  }
+
+  // 2. Forme
+  if (!formVoc.equalsIgnoreCase("none")) {
+    String f = formVoc.toUpperCase();
+    if (f.equals("CERCLE")) f = "CIRCLE";
+    else if (f.equals("CARRE")) f = "SQUARE";
+    else if (f.equals("LOSANGE")) f = "DIAMOND";
+    fusionCmd.forme = f;
+  }
+
+  // 3. Couleur explicite ou "de cette couleur"
+  boolean ditCetteCouleur = colorVoc.equalsIgnoreCase("THIS_COLOR");
+  if (ditCetteCouleur) {
+    fusionCmd.couleurRequise = true;
+    fusionCmd.couleur = "none";
+  } else if (!colorVoc.equalsIgnoreCase("none")) {
+    fusionCmd.couleur = colorVoc.toUpperCase();
+    fusionCmd.couleurRequise = false;
+  }
+
+  // 4. Localisation ("ici", "la", "a cet endroit")
+  boolean ditIci = locVoc.equalsIgnoreCase("THERE");
+  if (ditIci) {
+    if (!fusionCmd.positionRequise && fusionCmd.couleurRequise && !ditCetteCouleur) {
+      fusionCmd.positionAvantCouleur = false;
+    } else {
+      fusionCmd.positionAvantCouleur = true;
+    }
+    fusionCmd.positionRequise = true;
+  } else if (ditCetteCouleur && fusionCmd.positionRequise) {
+    fusionCmd.positionAvantCouleur = true;
+  }
+
+  fusionCmd.mettreAJourEtat();
+}
+
+void analyserCommandeVocale(String phraseBrute, String confStr, String source) {
+  float conf = parserConfiance(confStr);
 
   if (conf < SEUIL_CONFIANCE_VOIX) {
     logIvyEvent("Voix ignorée (conf=" + nf(conf, 1, 2) + ") : " + phraseBrute);
