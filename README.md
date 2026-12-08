@@ -2,7 +2,7 @@
 
 Application interactive d'édition graphique **sans bouton** commandée par **fusion multimodale** (Voix + Geste 2D souris + Geste 3D webcam + Pointage souris), inspirée du système historique *Put-That-There* du MIT et articulée autour du bus logiciel **Ivy**.
 
-📄 **Rapport de conception complet (chronogrammes, diagramme de classes UML, machine à états, matrice états/événements et captures commentées) :** voir **[RAPPORT.docx](RAPPORT.docx)** (format Word éditable) ou **[RAPPORT.md](RAPPORT.md)** (Markdown).  
+📄 **Rapport de conception complet (chronogrammes, diagramme de classes UML, machine à états, matrice états/événements et captures commentées) :** voir **[RAPPORT.docx](RAPPORT.docx)** ou **[RAPPORT.md](RAPPORT.md)** (Markdown).  
 🎬 **Vidéo de démonstration :** voir **[Demonstration.mp4](Demonstration.mp4)**.
 
 ![Aperçu global de l'application](docs/screenshots/02_creation_camera_attente_clic.png)
