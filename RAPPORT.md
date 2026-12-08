@@ -1,18 +1,18 @@
-# Rapport de conception — Moteur de fusion multimodale (« Put-That-There »)
+# Moteur de fusion multimodale
 
-**Bureau d'étude IHM  |  Louis, Imran et Férreol (UPSSITECH 5A SRI)  |  8 décembre 2026**
+**IHM  |  Louis, Imran et Férreol (UPSSITECH 5A SRI)  |  8 décembre 2026**
 
 ## 1. Objectif et fonctionnement de chaque modalité
 
 Ce bureau d'étude réalise un moteur de fusion multimodale pour une palette sans bouton. Il reprend le principe « Put-That-There » proposé par Richard Bolt en 1980. Le moteur rassemble des symboles dans CommandeMultimodale et refuse toute action utilisant une seule modalité.
 
-**La parole (SRA5 et simulateur vocal) : **le module SRA5 reconnaît les mots français définis dans sra5/sra5/grammar.grxml. Il extrait l'action, la forme, la couleur et le lieu dans n'importe quel ordre. Le moteur rejette les phrases dont la confiance est inférieure à 0,55, et un panneau sans micro (touche D) simule ces messages.
+**La parole (SRA5 et simulateur vocal) :** le module SRA5 reconnaît les mots français définis dans sra5/sra5/grammar.grxml. Il extrait l'action, la forme, la couleur et le lieu dans n'importe quel ordre. Le moteur rejette les phrases dont la confiance est inférieure à 0,55, et un panneau sans micro (touche D) simule ces messages.
 
-**Le geste tracé à la souris ($1) : **l'utilisateur dessine un carré, un cercle, un triangle ou un losange dans la zone dédiée. L'algorithme reconnaît le tracé dans tous les sens de rotation et depuis tout sommet. Le module envoie ensuite le nom de la forme sur le bus Ivy.
+**Le geste tracé à la souris ($1) :** l'utilisateur dessine un carré, un cercle, un triangle ou un losange dans la zone dédiée. L'algorithme reconnaît le tracé dans tous les sens de rotation et depuis tout sommet. Le module envoie ensuite le nom de la forme sur le bus Ivy.
 
-**Le geste de la main devant la caméra (MediaPipe Hands) : **le programme Python camera_gesture.py compte les doigts levés devant la webcam. Un doigt donne un carré, deux un cercle, trois un triangle et quatre un losange. L'utilisateur maintient la main une seconde puis attend une pause de 1,5 seconde.
+**Le geste de la main devant la caméra (MediaPipe Hands) :** le programme Python camera_gesture.py compte les doigts levés devant la webcam. Un doigt donne un carré, deux un cercle, trois un triangle et quatre un losange. L'utilisateur maintient la main une seconde puis attend une pause de 1,5 seconde.
 
-**Le pointage à la souris sur la palette : **l'utilisateur clique directement sur le canevas pour placer une forme (« ici »). Un clic sur un objet existant permet aussi de copier sa couleur (« de cette couleur »). Enfin, le clic désigne la forme cible lors d'un déplacement, d'une suppression ou d'un coloriage.
+**Le pointage à la souris sur la palette :** l'utilisateur clique directement sur le canevas pour placer une forme (« ici »). Un clic sur un objet existant permet aussi de copier sa couleur (« de cette couleur »). Enfin, le clic désigne la forme cible lors d'un déplacement, d'une suppression ou d'un coloriage.
 
 ## 2. Aspects temporels et chronogrammes
 
@@ -25,17 +25,19 @@ Les chronogrammes ci-contre montrent les cas d'usage prévus dès la conception.
 
 Les cas Créer 2 et 3 unissent la parole « Créer » à un dessin sur $1 ou à un doigt devant la caméra. Aucun clic n'est exigé lorsque ces deux modalités suffisent.
 
-Le cas Supprimer associe « Supprimer » à un clic sur l'objet. Le cas Déplacer 1 combine « Déplacer » avec un clic de sélection puis un clic de destination.
+Le cas Supprimer associe « Supprimer » à un clic sur l'objet.
 
-Le cas Déplacer 2 permet de glisser une forme à la souris au repos. Le cas Changer couleur unit « Changer en Rouge » au clic sur la forme cible.
+Le cas Déplacer 1 combine « Déplacer » avec un clic de sélection puis un clic de destination. Le cas Déplacer 2 permet de glisser une forme à la souris au repos.
+
+Le cas Changer couleur unit « Changer en Rouge » au clic sur la forme cible.
 
 Le moteur traite aussi trois cas avancés. Il ordonne deux clics pour « ici de cette couleur » avec positionAvantCouleur. Il bloque aussi une voix isolée et filtre le déplacement par type et couleur.
 
 ## 3. Conception logicielle globale
 
-Le projet suit une architecture multi-agents sur le bus logiciel Ivy (127.255.255.255:2010), complétée par un flux vidéo UDP sur le port 5005. Les capteurs publient sra5 Text, sra5 Parsed ou OneDollarIvy Template, tandis que la palette envoie MouseClicked, FormeSelectionnee et ActionTerminee.
+Le projet suit une architecture multi-agents sur le bus logiciel Ivy, complétée par un flux vidéo UDP. Les capteurs publient sra5 Text, sra5 Parsed ou OneDollarIvy Template, tandis que la palette envoie MouseClicked, FormeSelectionnee et ActionTerminee.
 
-Le moteur répond par CreerObjet, ModeDeplacement, ModeSuppression, ModeCouleur ou AnnulerAction. L'application principale StudioMultimodal réunit tous les modules graphiques dans une interface unique. L'option --legacy permet toujours de lancer les cinq fenêtres indépendantes.
+Le moteur répond par CreerObjet, ModeDeplacement, ModeSuppression, ModeCouleur ou AnnulerAction. L'application principale StudioMultimodal réunit tous les modules graphiques dans une interface.
 
 ```mermaid
 flowchart TB
@@ -234,9 +236,3 @@ Les trois captures ci-dessous proviennent de la vidéo Demonstration.mp4 sur la 
 
 ![Figure 7 — StudioMultimodal : mode peinture, panneau Debug sans microphone (touche D) et journal du bus Ivy.](docs/screenshots/04_reconnaissance_onedollar_et_couleur.png)
 *Figure 7 — StudioMultimodal : mode peinture, panneau Debug sans microphone (touche D) et journal du bus Ivy.*
-
-## 6. Mode d'utilisation et conclusion
-
-Le script Windows projet.bat installe Python 3.12 et Processing 4.3, puis compile et lance StudioMultimodal. Il accepte les options --setup-only, --rebuild et --legacy. La touche D ouvre le simulateur sans micro, la touche R annule l'action et Demonstration.mp4 présente le fonctionnement complet.
-
-Ce travail répond à toutes les exigences du cahier des charges grâce à une architecture modulaire sur bus Ivy. Il s'appuie sur les travaux fondateurs de Richard Bolt (1980), Denis Lalanne et Laurence Nigay (2009) et Marcos Serrano (2010).
